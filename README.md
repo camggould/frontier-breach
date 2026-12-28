@@ -1,15 +1,49 @@
-# Frontier Breach (Decisional Reference Game)
+# Frontier Breach
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Unity](https://img.shields.io/badge/Unity-2021.3%2B-black?logo=unity)](https://unity.com/)
-[![Harness: Decisional](https://img.shields.io/badge/Powered%20by-Decisional%20IDH-0ea5e9)](https://github.com/camggould/decisional)
+[![Powered by Decisional](https://img.shields.io/badge/Powered%20by-Decisional%20IDH-0ea5e9)](https://github.com/camggould/decisional)
+[![Protocol: JSON-RPC 2.0](https://img.shields.io/badge/Protocol-JSON--RPC%202.0%20WebSocket-7c3aed)](https://github.com/camggould/decisional/blob/main/docs/GAME_INTEGRATION.md)
 
-**Frontier Breach** is a standalone Unity 3D first-person extraction shooter built as a complete, high-craft reference integration for the [**Decisional**](https://github.com/camggould/decisional) MCP Decision Harness.
+**Frontier Breach** is a standalone 3D sci-fi first-person extraction roguelite built in Unity as the official reference game integration for [**Decisional**](https://github.com/camggould/decisional) — the open-source Rust MCP Isomorphic Decision Harness.
 
-It demonstrates how cleanly any real game plugs into Decisional's two-channel WebSocket contract in just **two files** (`IdhProtocol.cs` + `IdhGameClient.cs`):
+Start a dozen AI coding tasks in your editor, drop into an alien canyon battlefield, fight finite escalating waves and multi-phase bosses, and resolve real engineering tradeoffs by blasting energy crystal relays inside Safe House domes—or press **`[I]`** to pause and answer high-nuance Inbox decisions without ever alt-tabbing.
 
-1. **Game Loop Channel** (`game.spawn_entity` / `harness.player_action` / `game.resolve_entity`): Decisions arrive as glowing Safe House beacons with shootable crystal choices—low-risk fixes trigger EMP shockwaves, high-upside bets trigger Overdrive rapid-fire, and defers grant quick Shards.
-2. **Direct Inbox Hook** (`inbox.item_arrived` / `harness.inbox_resolve`): High-nuance or irreversible decisions pop a top-right notification; press **`[I]`** to pause combat and resolve them cleanly in an in-game Inbox modal.
+---
+
+## How It Connects to Decisional
+
+The entire integration with [**Decisional**](https://github.com/camggould/decisional) lives in just **two self-contained C# files** (~260 lines total):
+
+- [**`IdhProtocol.cs`**](Assets/IdhHarness/Scripts/IdhProtocol.cs) — Declares `harness.register_game` (including Frontier Breach's own `translator_context` prompt so the Translator Agent understands our mechanics) and strongly-typed DTOs for both channels.
+- [**`IdhGameClient.cs`**](Assets/IdhHarness/Scripts/IdhGameClient.cs) — Manages a single auto-reconnecting WebSocket to `ws://127.0.0.1:3456/ws/game`.
+
+```mermaid
+flowchart LR
+    Core["Decisional Rust Core<br/>(github.com/camggould/decisional)"]
+    WS["IdhGameClient.cs<br/>ws://127.0.0.1:3456/ws/game"]
+    Arena["Safe House Beacons<br/>(game.spawn_entity / player_action)"]
+    Inbox["In-Game [I] Pause Inbox<br/>(inbox.item_arrived / inbox_resolve)"]
+
+    Core <--> WS
+    WS --> Arena
+    WS --> Inbox
+```
+
+1. **Game Loop Channel (`game.*`)**: Abstract tradeoffs arrive as glowing Sector Safe House beacons with shootable faceted crystals:
+   - **Risk-reducing moves** trigger a massive **EMP Shockwave** wiping nearby swarm units.
+   - **High-upside bets** trigger **14s Overdrive** unlimited rapid-fire.
+   - **Low-effort defers** award instant Shards.
+   - After resolving a decision, the Safe House shield runs a **3-second collapse countdown** before combat resumes.
+2. **Direct Pause-and-Focus Inbox (`inbox.*`)**: High-nuance (`ESCAPED_TO_RAW`) or irreversible (`CONFIRMING`) decisions pop a top-right notification; press **`[I]`** to freeze time (`Time.timeScale = 0`), read the full direct pass-through context, choose an option, and jump straight back into the fight.
+
+---
+
+## Gameplay Highlights
+
+- **4 Sculpted Walk-In Zones**: Elevated **Armory Bunker (N)**, underground **Crystal Cavern (E)**, roof-sealed 2-story **Aeon Citadel (W)**, and pillared **Sunken Sanctum Vault (S)** across a sculpted 2K PBR normal-mapped canyon with a 4K HDRI skybox.
+- **Finite Escalating Waves & Multi-Phase Bosses**: Up to 24 concurrent hostiles across 3 distinct ground archetypes (Recon Spider-Stalker, Assault Strider, Heavy Shield Juggernaut), Stealth Interceptors, Heavy Gunships (every 12th enemy), and alternating **Goliath Ground Siege Bosses** & **Aerial Command Dreadnoughts** (every 25th enemy).
+- **Tactical Combat & Scaling**: Smooth **RMB Holographic Sight ADS**, **`[G]` Plasma Frag Grenades**, **`[F]` animated energy Grappling Hook**, **`[Q]` Kinetic Dash**, **Jetpack**, **2.5x head/core critical weakpoints**, finite reserve ammo + enemy ammo drops, physical weapon attachments, and infinite **`MK+` Weapon Overclocking**.
 
 ---
 
@@ -18,22 +52,32 @@ It demonstrates how cleanly any real game plugs into Decisional's two-channel We
 | Input | Action |
 | :--- | :--- |
 | `WASD` / `Shift` / `Space` | Move · Sprint · Jump & Jetpack |
-| `LMB` / `RMB` | Fire Pulse Rifle · Holographic Sight ADS |
+| `LMB` / `RMB` | Fire Pulse Rifle · Holographic Reflex Sight ADS |
 | `G` / `F` / `Q` | Plasma Frag Grenade · Grappling Hook · Kinetic Dash |
-| `R` / `E` / `B` | Reload · Interact / Claim Perks / Unlock Gates · Bank Shards |
+| `R` / `E` / `B` | Reload · Interact (Perks / Gates / Decisions) · Bank Shards & Heal |
 | `I` | **Pause & Open Direct Decision Inbox** |
-| `Tab` / `N` | Warp to Active Decision Sector · Launch Next Wave Early |
+| `Tab` / `N` | Warp to Priority Decision Sector · Launch Next Wave Early |
 
 ---
 
 ## Running Locally
 
-1. Start the **Decisional** Rust daemon (`cargo run -- serve` in the `decisional` repo).
-2. Open this folder in **Unity Hub** (Unity `2021.3+`).
-3. Press **Play ▶** — `IdhFrontierFpsArena` auto-bootstraps the world, 4K HDRI skybox, 2K PBR terrain, and connects to `ws://127.0.0.1:3456/ws/game`.
+1. Clone and start the [**Decisional**](https://github.com/camggould/decisional) Rust daemon:
+   ```bash
+   git clone https://github.com/camggould/decisional.git
+   cd decisional
+   cargo run -- serve
+   ```
+2. Open this repository (`frontier-breach`) in **Unity Hub** (**Unity 2021.3+**).
+3. Press **Play ▶** — `IdhFrontierFpsArena` auto-bootstraps the world, textures, audio, and connects live to `ws://127.0.0.1:3456/ws/game`.
 
 ---
 
+## Related
+
+- [**Decisional (Core Rust MCP Decision Harness)**](https://github.com/camggould/decisional)
+- [**Decisional Game Integration Guide**](https://github.com/camggould/decisional/blob/main/docs/GAME_INTEGRATION.md)
+
 ## License
 
-MIT — see [LICENSE](LICENSE). All bundled Poly Haven HDRI/PBR maps and Kenney audio assets are CC0 Public Domain.
+MIT — see [LICENSE](LICENSE). Bundled Poly Haven HDRI/PBR textures and Kenney sound effects are CC0 Public Domain.
