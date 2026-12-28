@@ -1,0 +1,3084 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace IdhHarness
+{
+    public enum DecisionTier
+    {
+        Routine = 1,
+        Elevated = 2,
+        Critical = 3
+    }
+
+    public enum PerkKind
+    {
+        RapidPlasma,
+        ShockwaveRounds,
+        TurboJetpack,
+        SpeedBoosters,
+        ShieldMatrix,
+        ApexDamageRelic,
+        MedGel,
+        AmmoSupply,
+        WeaponOverclock
+    }
+
+    public class IdhMoveTarget : MonoBehaviour
+    {
+        public string EntityId;
+        public string MoveId;
+        public string Label;
+        public string TradeoffSummary;
+        public float Cost;
+        public float RiskDelta;
+        public bool Reversible = true;
+        public string Archetype;
+        public float UpsideVariance;
+        public DecisionTier Tier = DecisionTier.Routine;
+        public bool Pending;
+    }
+
+    public class IdhPerkPedestal : MonoBehaviour
+    {
+        public PerkKind Perk;
+        public string Title;
+        public string Description;
+        public int Cost;
+        public bool Repeatable;
+        public bool Claimed;
+        public GameObject HoloVisual;
+        public int WingIndex = -1;
+    }
+
+    public class IdhWingGate : MonoBehaviour
+    {
+        public int WingIndex;
+        public string WingName;
+        public int UnlockCost;
+        public bool Unlocked;
+        public GameObject BarrierVisual;
+    }
+
+    /// <summary>
+    /// FRONTIER BREACH v8 — Full Demo Polish Edition.
+    ///
+    /// Upgrades in v8:
+    /// 1. FULL SOUND & MUSIC LANDSCAPE: Wave Start/Clear fanfares, Boss horn, canyon wind bed,
+    ///    paced footsteps, jetpack thruster loop + exhaust plumes, resonant Dash whoosh,
+    ///    3D enemy gunfire & mech/boss vocal cues, layered grenade & impact bomb explosions!
+    /// 2. [G] PLASMA FRAG GRENADES + GROUND-IMPACT BOSS CARPET BOMBS:
+    ///    - [G] launches an arced glowing plasma grenade (bounces once, detonates on contact or 1.3s fuse)
+    ///      with multi-layer ParticleSystem fireball, sparks, smoke, shockwave ring & PointLight flash!
+    ///    - Boss carpet bombs & Ground Boss mortar shells fall with gravity and detonate ON GROUND IMPACT
+    ///      with real AoE blast damage & full fireball VFX!
+    /// 3. 3 GROUND ENEMY VARIETIES + GOLIATH GROUND BOSS:
+    ///    - Recon Spider-Stalker (fast 4-legged hunter), Assault Strider, Heavy Shield Juggernaut,
+    ///      plus the towering quad-legged Goliath Ground Siege Boss (alternating with Aerial Dreadnought)!
+    /// 4. WAVE-SCALED PLAYER & ENEMY HEALTH + PHYSICAL WEAPON UPGRADE ATTACHMENTS (NO PINK GUN!)
+    /// 5. HIGH-SNR GRADIENT & ICONOGRAPHY HUD v2 + ANIMATED CRACKLING GRAPPLE TETHER + ANCHOR CLAW!
+    /// </summary>
+    public class IdhFrontierFpsArena : MonoBehaviour
+    {
+        private const int SectorCount = 10;
+        private const float SectorRingRadius = 44f;
+        private const float SafeHouseRadius = 10.5f;
+        private const int MaxSimultaneousEncounters = 4;
+        private const float PostDecisionDomeGraceSeconds = 3.0f;
+        private const float WaveIntermissionDuration = 10.0f;
+        private const float GrenadeCooldownSeconds = 5.0f;
+        private const string PrefsBankKey = "IDH_FRONTIER_BANKED_SHARDS_V8";
+        private const string PrefsHighScoreKey = "IDH_FRONTIER_HIGH_SCORE_V8";
+
+        private class ActiveEncounter
+        {
+            public GameSpawnEntityParams Data;
+            public DecisionTier Tier;
+            public int SectorIndex;
+            public GameObject Root;
+            public GameObject CoreVisual;
+            public GameObject SkyBeam;
+            public List<IdhMoveTarget> Targets = new List<IdhMoveTarget>();
+            public bool Pending;
+            public IdhMoveTarget ChosenTarget;
+        }
+
+        private class LaserTracer
+        {
+            public LineRenderer Line;
+            public float ExpireAt;
+        }
+
+        private class EnemyProjectile
+        {
+            public GameObject Go;
+            public Vector3 Velocity;
+            public float ExpireAt;
+            public int Damage;
+            public bool IsImpactBomb;
+            public float BlastRadius;
+            public float NextTrailSparkAt;
+        }
+
+        private class PlayerGrenade
+        {
+            public GameObject Go;
+            public Vector3 Velocity;
+            public float DetonateAt;
+            public float BlastRadius;
+            public int Damage;
+            public int Bounces;
+        }
+
+        private class AmmoDropPickup
+        {
+            public GameObject Go;
+            public Vector3 Position;
+            public int Amount;
+            public float ExpireAt;
+        }
+
+        private class FloatingDamagePopup
+        {
+            public Vector3 WorldPos;
+            public string Text;
+            public Color Color;
+            public float BornAt;
+            public float Duration;
+            public bool IsCrit;
+        }
+
+        private class SafeHouseZone
+        {
+            public string Name;
+            public Vector3 Center;
+            public float Radius;
+            public bool HasBank;
+            public int RequiredWingIndex = -1;
+            public int SectorIndex = -1;
+            public bool AlwaysOn;
+            public bool RandomTacticalOn;
+            public float CountdownEndsAt = -1f;
+            public GameObject DomeVisual;
+            public Renderer DomeRenderer;
+        }
+
+        private IdhGameClient _client;
+        private IdhAudioAndVfx _fx;
+        private IdhGameHud _hud;
+        private Transform _playerRoot;
+        private CharacterController _cc;
+        private Camera _fpsCamera;
+        private IdhSciFiRifleRig _rifle;
+        private Vector3 _gunHipPos;
+        private Vector3 _gunAdsPos;
+        private float _adsBlend;
+        private float _baseFov = 62f;
+
+        private Material _metalPadMat;
+        private Material _darkMetalMat;
+        private Material _hubVaultMat;
+        private Material _caveRockMat;
+        private Material _canyonRockMat;
+        private Material _sanctuaryDomeMat;
+        private Material _sanctuaryWarnMat;
+        private Material _lockedGateMat;
+
+        private float _muzzleFlashUntil;
+        private float _hitmarkerUntil;
+        private float _damageFlashUntil;
+        private float _cameraShake;
+        private float _nextFireTime;
+        private float _walkBobTimer;
+        private float _nextFootstepAt;
+        private float _nextJetpackPuffAt;
+
+        private float _yaw;
+        private float _pitch;
+        private Vector3 _velocity;
+        private bool _wasGrounded = true;
+        private bool _isGrappling;
+        private Vector3 _grapplePoint;
+        private LineRenderer _grappleLine;
+        private GameObject _grappleAnchorVisual;
+        private float _nextGrappleTime;
+        private float _nextDashTime;
+        private float _dashActiveUntil;
+        private Vector3 _dashDirection;
+        private float _nextGrenadeTime;
+
+        // Magazine & Finite Reserve Ammo Management + Infinite MK Weapon Scaling!
+        private int _ammoInMag = 16;
+        private int _reserveAmmo = 96;
+        private int _weaponMkLevel = 1;
+        private bool _isReloading;
+        private float _reloadStartedAt;
+        private float _reloadFinishesAt;
+
+        // Wave-Scaled Survival, Death, Banking & Finite Wave System
+        private float _shieldHp = 100f;
+        private float _hullHp = 100f;
+        private bool _isDead;
+        private float _lastDamageTime = -10f;
+        private float _jetpackFuel = 100f;
+        private float _overdriveUntil;
+
+        private int _carriedShards;
+        private int _bankedShards;
+        private int _score;
+        private int _highScore;
+        private int _comboMultiplier = 1;
+        private float _comboExpiresAt;
+        private int _waveNumber = 1;
+        private bool _inWaveIntermission;
+        private float _intermissionEndsAt;
+        private float _nextWaveSpawnTime;
+        private readonly Queue<EnemyKind> _waveSpawnQueue = new Queue<EnemyKind>();
+        private float _nextSafeHouseShuffleAt;
+        private float _passiveShardTimer;
+        private string _deathSummary = "";
+
+        private bool _upgRapidPlasma;
+        private bool _upgShockwaveRounds;
+        private bool _upgTurboJetpack;
+        private bool _upgSpeedBoosters;
+        private bool _upgShieldMatrix;
+        private bool _upgApexDamage;
+        private readonly bool[] _wingUnlocked = new bool[] { true, true, false, false };
+        private static readonly string[] WingShortNames = { "ARM", "CAV", "CIT", "SNC" };
+        private static readonly string[] WingFullNames = { "ARMORY BUNKER", "CRYSTAL CAVERN", "AEON CITADEL", "SUNKEN SANCTUM" };
+
+        private readonly Vector3[] _sectorPositions = new Vector3[SectorCount];
+        private readonly Color[] _sectorColors = new Color[SectorCount];
+        private readonly List<SafeHouseZone> _safeHouses = new List<SafeHouseZone>();
+        private readonly List<IdhPerkPedestal> _pedestals = new List<IdhPerkPedestal>();
+        private readonly List<IdhWingGate> _wingGates = new List<IdhWingGate>();
+        private readonly Dictionary<string, ActiveEncounter> _activeEncounters = new Dictionary<string, ActiveEncounter>();
+        private readonly List<GameSpawnEntityParams> _radarQueue = new List<GameSpawnEntityParams>();
+        private readonly List<IdhEnemyUnit> _enemies = new List<IdhEnemyUnit>();
+        private readonly List<LaserTracer> _tracers = new List<LaserTracer>();
+        private readonly List<EnemyProjectile> _enemyProjectiles = new List<EnemyProjectile>();
+        private readonly List<PlayerGrenade> _playerGrenades = new List<PlayerGrenade>();
+        private readonly List<AmmoDropPickup> _ammoDrops = new List<AmmoDropPickup>();
+        private readonly List<FloatingDamagePopup> _damagePopups = new List<FloatingDamagePopup>();
+        private readonly List<InboxItemParams> _inboxItems = new List<InboxItemParams>();
+        private bool _inboxOpen;
+        private int _selectedInboxIdx;
+        private int _bossAlternator;
+
+        private readonly List<IdhGameHud.CompassBlip> _compassBuf = new List<IdhGameHud.CompassBlip>();
+        private readonly List<IdhGameHud.WorldTag> _worldTagBuf = new List<IdhGameHud.WorldTag>();
+        private readonly List<IdhGameHud.EnemyHealthBar> _enemyBarBuf = new List<IdhGameHud.EnemyHealthBar>();
+        private readonly List<IdhGameHud.DamageNumber> _damageNumBuf = new List<IdhGameHud.DamageNumber>();
+
+        private IdhMoveTarget _aimedTarget;
+        private IdhEnemyUnit _aimedEnemy;
+        private IdhPerkPedestal _nearbyPedestal;
+        private IdhWingGate _nearbyGate;
+        private SafeHouseZone _currentSafeHouse;
+        private string _hudFeed = "RMB ADS · [G] Plasma Grenade · [F] Grapple · [Q] Dash · [B] Bank";
+        private float _hudFeedUntil;
+        private Texture2D _solidWhiteTex;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void AutoBootstrap()
+        {
+            if (FindObjectOfType<IdhFrontierFpsArena>() != null) return;
+            var root = new GameObject("IdhFrontierFpsArena");
+            root.AddComponent<IdhGameClient>();
+            root.AddComponent<IdhAudioAndVfx>();
+            root.AddComponent<IdhFrontierFpsArena>();
+            DontDestroyOnLoad(root);
+        }
+
+        private void Awake()
+        {
+            _client = GetComponent<IdhGameClient>() ?? gameObject.AddComponent<IdhGameClient>();
+            _fx = GetComponent<IdhAudioAndVfx>() ?? gameObject.AddComponent<IdhAudioAndVfx>();
+
+            _bankedShards = PlayerPrefs.GetInt(PrefsBankKey, 150);
+            _highScore = PlayerPrefs.GetInt(PrefsHighScoreKey, 0);
+
+            _solidWhiteTex = new Texture2D(1, 1);
+            _solidWhiteTex.SetPixel(0, 0, Color.white);
+            _solidWhiteTex.Apply();
+            _hud = new IdhGameHud(_solidWhiteTex);
+
+            _metalPadMat = IdhProceduralPbr.CreateSciFiMetalPbrMaterial(new Color(0.56f, 0.62f, 0.70f), 0.72f, 0.62f);
+            _darkMetalMat = IdhProceduralPbr.CreateSciFiMetalPbrMaterial(new Color(0.22f, 0.25f, 0.31f), 0.78f, 0.56f);
+            _hubVaultMat = IdhProceduralPbr.CreateSciFiMetalPbrMaterial(new Color(0.86f, 0.70f, 0.30f), 0.82f, 0.72f);
+            _caveRockMat = IdhProceduralPbr.CreateCaveCliffPbrMaterial(new Color(0.68f, 0.55f, 0.45f));
+            _canyonRockMat = IdhProceduralPbr.CreateCanyonPbrMaterial();
+            _sanctuaryDomeMat = IdhProceduralPbr.CreateTranslucentEnergyMaterial(new Color(0.16f, 0.88f, 1.0f), 0.12f);
+            _sanctuaryWarnMat = IdhProceduralPbr.CreateTranslucentEnergyMaterial(new Color(1.0f, 0.68f, 0.14f), 0.16f);
+            _lockedGateMat = IdhProceduralPbr.CreateTranslucentEnergyMaterial(new Color(1.0f, 0.20f, 0.28f), 0.36f);
+
+            BuildMultiZoneFrontierWorld();
+            BuildFirstPersonRig();
+            IdhProceduralPbr.ApplyHighFidelitySkybox(_fpsCamera);
+            InitGrappleLineAndAnchor();
+            ShuffleRandomTacticalSafeHouses();
+            StartFiniteWave(1);
+            LockCursor(true);
+        }
+
+        private void OnEnable()
+        {
+            _client.OnEntitySpawned += HandleSpawnEntity;
+            _client.OnEntityResolved += HandleResolveEntity;
+            _client.OnInboxItemArrived += HandleInboxItemArrived;
+            _client.OnInboxItemResolved += HandleInboxItemResolved;
+            _client.OnSystemAlert += alert => PushFeed("⚠ " + alert.message);
+            _client.OnStatusChanged += status => PushFeed(status);
+        }
+
+        private void OnDisable()
+        {
+            Time.timeScale = 1f;
+            if (_client == null) return;
+            _client.OnEntitySpawned -= HandleSpawnEntity;
+            _client.OnEntityResolved -= HandleResolveEntity;
+            _client.OnInboxItemArrived -= HandleInboxItemArrived;
+            _client.OnInboxItemResolved -= HandleInboxItemResolved;
+        }
+
+        private void HandleInboxItemArrived(InboxItemParams item)
+        {
+            if (item == null || string.IsNullOrEmpty(item.decision_id)) return;
+            int existing = _inboxItems.FindIndex(x => x.decision_id == item.decision_id);
+            if (existing >= 0) _inboxItems[existing] = item;
+            else _inboxItems.Add(item);
+            _fx.PlayPowerup();
+            PushFeed("NEW INBOX DECISION — Press [I] to pause & focus (" + _inboxItems.Count + " pending)");
+        }
+
+        private void HandleInboxItemResolved(InboxResolvedParams res)
+        {
+            if (res == null || string.IsNullOrEmpty(res.decision_id)) return;
+            _inboxItems.RemoveAll(x => x.decision_id == res.decision_id);
+            if (_selectedInboxIdx >= _inboxItems.Count)
+                _selectedInboxIdx = Mathf.Max(0, _inboxItems.Count - 1);
+            if (_inboxItems.Count == 0 && _inboxOpen)
+                SetInboxOpen(false);
+        }
+
+        private void SetInboxOpen(bool open)
+        {
+            _inboxOpen = open;
+            Time.timeScale = open ? 0f : 1f;
+            if (open) _fx.SetJetpackThrusting(false, 1f);
+            LockCursor(!open);
+        }
+
+        private void ResolveInboxFromModal(string decisionId, string optionId, bool? approved)
+        {
+            _client.SendInboxResolve(decisionId, optionId, approved, null);
+            _inboxItems.RemoveAll(x => x.decision_id == decisionId);
+            if (_selectedInboxIdx >= _inboxItems.Count)
+                _selectedInboxIdx = Mathf.Max(0, _inboxItems.Count - 1);
+            if (_inboxItems.Count == 0) SetInboxOpen(false);
+            _fx.PlayPowerup();
+            PushFeed("Inbox decision submitted!");
+        }
+
+        private void Update()
+        {
+            if (_isDead)
+            {
+                _fx.SetJetpackThrusting(false, Time.deltaTime);
+                if (Input.GetKeyDown(KeyCode.R) || Input.GetKeyDown(KeyCode.Space))
+                    RedeployAfterDeath();
+                UpdateEncountersAndTracers();
+                return;
+            }
+
+            // [I] toggles the Pause-and-Focus Direct Decision Inbox!
+            if (Input.GetKeyDown(KeyCode.I))
+            {
+                SetInboxOpen(!_inboxOpen);
+                return;
+            }
+            if (_inboxOpen)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape)) SetInboxOpen(false);
+                return;
+            }
+
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                LockCursor(false);
+            }
+            else if (Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButtonDown(0))
+            {
+                LockCursor(true);
+                return;
+            }
+
+            UpdateDynamicSafeHousesAndInteractables();
+            UpdateFiniteWaveDirector();
+            UpdateReloadState();
+            UpdateAbilitiesInput();
+            UpdateFirstPersonMovementAndAds();
+            UpdateAimAndFire();
+            UpdatePlayerGrenades();
+            UpdateAmmoDrops();
+            UpdateDamagePopups();
+            UpdateEnemiesAndProjectiles();
+            UpdateEncountersAndTracers();
+            UpdateComboAndRegen();
+
+            if (Input.GetKeyDown(KeyCode.Tab))
+                BlinkWarpToHighestPrioritySector();
+
+            if (_rifle != null)
+            {
+                bool flashing = Time.time < _muzzleFlashUntil;
+                if (_rifle.MuzzleLight != null) _rifle.MuzzleLight.enabled = flashing;
+                if (_rifle.MuzzleBurstMesh != null) _rifle.MuzzleBurstMesh.SetActive(flashing);
+                _rifle.UpdateAmmoLeds(_ammoInMag, MaxMagSize());
+                _rifle.SetUpgradeAttachments(_upgRapidPlasma, _upgShockwaveRounds, _upgApexDamage);
+            }
+        }
+
+        private bool IsOverdriveActive() => Time.time < _overdriveUntil;
+        private int MaxMagSize() => _upgRapidPlasma ? 28 : 16;
+        private int MaxReserveAmmo() => _upgRapidPlasma ? 224 : 144;
+        private float MaxHull() => 100f + (_waveNumber - 1) * 15f;
+        private float MaxShield() => (100f + (_waveNumber - 1) * 15f) * (_upgShieldMatrix ? 1.50f : 1.0f);
+        private float GrappleCooldownDuration() => _upgTurboJetpack ? 2.3f : 3.5f;
+        private float DashCooldownDuration() => _upgSpeedBoosters ? 1.25f : 2.1f;
+        private bool IsPlayerInSafeHouse() => _currentSafeHouse != null;
+
+        private void LockCursor(bool locked)
+        {
+            Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !locked;
+        }
+
+        private void PushFeed(string msg)
+        {
+            _hudFeed = msg;
+            _hudFeedUntil = Time.time + 5.0f;
+        }
+
+        // ==================== DYNAMIC SAFE HOUSES ====================
+
+        private bool IsSafeHouseActive(SafeHouseZone sh)
+        {
+            if (sh.RequiredWingIndex >= 0 && !_wingUnlocked[sh.RequiredWingIndex]) return false;
+            if (sh.AlwaysOn) return true;
+            if (sh.SectorIndex >= 0 && IsSectorOccupied(sh.SectorIndex)) return true;
+            if (sh.CountdownEndsAt > Time.time) return true;
+            if (sh.RandomTacticalOn) return true;
+            return false;
+        }
+
+        private void ShuffleRandomTacticalSafeHouses()
+        {
+            _nextSafeHouseShuffleAt = Time.time + 36f;
+            var candidates = new List<SafeHouseZone>();
+            foreach (var sh in _safeHouses)
+            {
+                if (sh.SectorIndex >= 0) { sh.RandomTacticalOn = false; candidates.Add(sh); }
+            }
+            int count = UnityEngine.Random.Range(2, 4);
+            for (int i = 0; i < count && candidates.Count > 0; i++)
+            {
+                int pick = UnityEngine.Random.Range(0, candidates.Count);
+                candidates[pick].RandomTacticalOn = true;
+                candidates.RemoveAt(pick);
+            }
+        }
+
+        private void TriggerPostDecisionCountdown(int sectorIndex)
+        {
+            foreach (var sh in _safeHouses)
+            {
+                if (sh.SectorIndex == sectorIndex)
+                {
+                    sh.RandomTacticalOn = false;
+                    sh.CountdownEndsAt = Time.time + PostDecisionDomeGraceSeconds;
+                    break;
+                }
+            }
+        }
+
+        private void UpdateDynamicSafeHousesAndInteractables()
+        {
+            if (Time.time >= _nextSafeHouseShuffleAt) ShuffleRandomTacticalSafeHouses();
+
+            float t = Time.time;
+            Vector3 p = _playerRoot.position;
+            _currentSafeHouse = null;
+
+            foreach (var sh in _safeHouses)
+            {
+                bool active = IsSafeHouseActive(sh);
+                bool collapsing = sh.CountdownEndsAt > t && (sh.SectorIndex < 0 || !IsSectorOccupied(sh.SectorIndex));
+
+                if (sh.DomeVisual != null)
+                {
+                    if (sh.DomeVisual.activeSelf != active) sh.DomeVisual.SetActive(active);
+                    if (active && sh.DomeRenderer != null)
+                    {
+                        if (collapsing)
+                            sh.DomeRenderer.sharedMaterial = Mathf.Sin(t * 24f) > 0f ? _sanctuaryWarnMat : _sanctuaryDomeMat;
+                        else if (sh.DomeRenderer.sharedMaterial != _sanctuaryDomeMat)
+                            sh.DomeRenderer.sharedMaterial = _sanctuaryDomeMat;
+                    }
+                }
+
+                if (!active) continue;
+                float dx = p.x - sh.Center.x;
+                float dz = p.z - sh.Center.z;
+                if (dx * dx + dz * dz <= sh.Radius * sh.Radius && Mathf.Abs(p.y - sh.Center.y) < 10f)
+                    _currentSafeHouse = sh;
+            }
+
+            if (Input.GetKeyDown(KeyCode.B))
+            {
+                if (_currentSafeHouse == null || !_currentSafeHouse.HasBank)
+                    PushFeed("Enter Hub, Citadel (W), or Sanctum (S) to [B] Bank Shards");
+                else if (_carriedShards > 0 || _hullHp < MaxHull())
+                {
+                    int bankedNow = _carriedShards;
+                    _bankedShards += bankedNow;
+                    _carriedShards = 0;
+                    _hullHp = Mathf.Min(MaxHull(), _hullHp + MaxHull() * 0.45f);
+                    PlayerPrefs.SetInt(PrefsBankKey, _bankedShards);
+                    PlayerPrefs.Save();
+                    _fx.PlayBank();
+                    _fx.SpawnShockwave(_currentSafeHouse.Center, new Color(1f, 0.85f, 0.25f), 14f);
+                    PushFeed("BANKED +" + bankedNow + " SHARDS · Vault " + _bankedShards + " · Hull Repaired");
+                }
+            }
+
+            _nearbyPedestal = null;
+            float bestPedDist = 4.8f;
+            foreach (var ped in _pedestals)
+            {
+                if (ped.HoloVisual != null && !ped.Claimed)
+                {
+                    ped.HoloVisual.transform.Rotate(Vector3.up, 72f * Time.deltaTime, Space.World);
+                    ped.HoloVisual.transform.localPosition = new Vector3(0f, 2.05f + Mathf.Sin(t * 2.6f) * 0.10f, 0f);
+                }
+                if (ped.Claimed && !ped.Repeatable) continue;
+                if (ped.WingIndex >= 0 && !_wingUnlocked[ped.WingIndex]) continue;
+                float d = Vector3.Distance(p, ped.transform.position);
+                if (d < bestPedDist) { bestPedDist = d; _nearbyPedestal = ped; }
+            }
+
+            _nearbyGate = null;
+            float bestGateDist = 8.5f;
+            foreach (var gate in _wingGates)
+            {
+                if (gate.Unlocked) continue;
+                float d = Vector3.Distance(p, gate.transform.position);
+                if (d < bestGateDist) { bestGateDist = d; _nearbyGate = gate; }
+            }
+
+            if (Input.GetKeyDown(KeyCode.E) && _aimedTarget == null)
+            {
+                if (_nearbyGate != null) TryUnlockWingGate(_nearbyGate);
+                else if (_nearbyPedestal != null) TryClaimPerkPedestal(_nearbyPedestal);
+            }
+        }
+
+        private bool SpendShards(int cost)
+        {
+            if (_carriedShards + _bankedShards < cost) return false;
+            int fromCarried = Mathf.Min(_carriedShards, cost);
+            _carriedShards -= fromCarried;
+            int remainder = cost - fromCarried;
+            if (remainder > 0)
+            {
+                _bankedShards -= remainder;
+                PlayerPrefs.SetInt(PrefsBankKey, _bankedShards);
+                PlayerPrefs.Save();
+            }
+            return true;
+        }
+
+        private void TryUnlockWingGate(IdhWingGate gate)
+        {
+            if (!SpendShards(gate.UnlockCost)) { PushFeed("Need " + gate.UnlockCost + " Shards for " + gate.WingName); return; }
+            gate.Unlocked = true;
+            _wingUnlocked[gate.WingIndex] = true;
+            if (gate.BarrierVisual != null) gate.BarrierVisual.SetActive(false);
+            _fx.PlayPowerup();
+            _fx.SpawnShockwave(gate.transform.position, new Color(0.2f, 1f, 0.65f), 18f);
+            PushFeed("★ UNLOCKED " + gate.WingName);
+        }
+
+        private int WeaponOverclockCost() => 120 + (_weaponMkLevel - 1) * 90;
+        private float WeaponDamageScale() => 1f + (_weaponMkLevel - 1) * 0.40f;
+        private float GrenadeDamageScale() => 1f + (_weaponMkLevel - 1) * 0.30f;
+
+        private void TryClaimPerkPedestal(IdhPerkPedestal ped)
+        {
+            if (ped.Perk == PerkKind.MedGel && _hullHp >= MaxHull()) { PushFeed("Hull already at 100%"); return; }
+            if (ped.Perk == PerkKind.AmmoSupply && _reserveAmmo >= MaxReserveAmmo() && _ammoInMag >= MaxMagSize()) { PushFeed("Ammo already full"); return; }
+            int effectiveCost = ped.Perk == PerkKind.WeaponOverclock ? WeaponOverclockCost() : ped.Cost;
+            if (!SpendShards(effectiveCost)) { PushFeed("Need " + effectiveCost + " Shards for " + ped.Title); return; }
+
+            switch (ped.Perk)
+            {
+                case PerkKind.RapidPlasma: _upgRapidPlasma = true; _ammoInMag = MaxMagSize(); _reserveAmmo = Mathf.Max(_reserveAmmo, MaxReserveAmmo() / 2); break;
+                case PerkKind.ShockwaveRounds: _upgShockwaveRounds = true; break;
+                case PerkKind.TurboJetpack: _upgTurboJetpack = true; break;
+                case PerkKind.SpeedBoosters: _upgSpeedBoosters = true; break;
+                case PerkKind.ShieldMatrix: _upgShieldMatrix = true; _shieldHp = MaxShield(); break;
+                case PerkKind.ApexDamageRelic: _upgApexDamage = true; break;
+                case PerkKind.MedGel: _hullHp = Mathf.Min(MaxHull(), _hullHp + MaxHull() * 0.65f); break;
+                case PerkKind.AmmoSupply: _ammoInMag = MaxMagSize(); _reserveAmmo = MaxReserveAmmo(); break;
+                case PerkKind.WeaponOverclock:
+                    _weaponMkLevel++;
+                    _ammoInMag = MaxMagSize();
+                    PushFeed("★ RIFLE OVERCLOCKED TO MK " + _weaponMkLevel + "! (+" + Mathf.RoundToInt((_weaponMkLevel - 1) * 40f) + "% Damage)");
+                    break;
+            }
+
+            if (!ped.Repeatable)
+            {
+                ped.Claimed = true;
+                if (ped.HoloVisual != null) ped.HoloVisual.SetActive(false);
+            }
+
+            RefreshRifleVisuals();
+            _fx.PlayPowerup();
+            _fx.SpawnShatterBurst(ped.transform.position + Vector3.up * 1.6f, new Color(0.25f, 1f, 0.7f), 16);
+            PushFeed("EQUIPPED: " + ped.Title);
+        }
+
+        private void RefreshRifleVisuals()
+        {
+            if (_rifle == null) return;
+            _rifle.SetUpgradeAttachments(_upgRapidPlasma, _upgShockwaveRounds, _upgApexDamage);
+            // Crisp electric cyan / tactical cobalt-blue / gold overdrive — NO bright pink tint!
+            Color c = IsOverdriveActive()
+                ? new Color(1.0f, 0.82f, 0.18f)
+                : (_upgApexDamage ? new Color(1.0f, 0.65f, 0.16f)
+                : (_upgShockwaveRounds ? new Color(0.24f, 0.68f, 1.0f) : new Color(0.12f, 0.92f, 1.0f)));
+            _rifle.SetEnergyColor(c);
+        }
+
+        private bool IsPointInsideAnySafeHouse(Vector3 pos)
+        {
+            foreach (var sh in _safeHouses)
+            {
+                if (!IsSafeHouseActive(sh)) continue;
+                float dx = pos.x - sh.Center.x;
+                float dz = pos.z - sh.Center.z;
+                if (dx * dx + dz * dz <= sh.Radius * sh.Radius && pos.y >= sh.Center.y - 2f && pos.y <= sh.Center.y + sh.Radius)
+                    return true;
+            }
+            return false;
+        }
+
+        private Vector3 EnforceSafeHouseRepulsion(Vector3 pos)
+        {
+            foreach (var sh in _safeHouses)
+            {
+                if (!IsSafeHouseActive(sh)) continue;
+                float minR = sh.Radius + 2.4f;
+                float dx = pos.x - sh.Center.x;
+                float dz = pos.z - sh.Center.z;
+                float distSq = dx * dx + dz * dz;
+                if (distSq < minR * minR)
+                {
+                    float dist = Mathf.Sqrt(distSq);
+                    Vector2 push = dist > 0.01f ? new Vector2(dx / dist, dz / dist) : Vector2.up;
+                    pos.x = sh.Center.x + push.x * minR;
+                    pos.z = sh.Center.z + push.y * minR;
+                }
+            }
+            return pos;
+        }
+
+        // ==================== FINITE WAVE DIRECTOR + ROUND MUSIC + HEALTH SCALING ====================
+
+        private void StartFiniteWave(int waveNum)
+        {
+            _waveNumber = waveNum;
+            _inWaveIntermission = false;
+            _waveSpawnQueue.Clear();
+
+            // Wave-scaled player survivability boost + modest emergency reserve top-up if empty
+            _shieldHp = MaxShield();
+            _hullHp = Mathf.Min(MaxHull(), _hullHp + 20f);
+            if (_reserveAmmo < MaxMagSize()) _reserveAmmo = MaxMagSize();
+
+            // Intense scaling finite wave roster: Wave 1 = 14, Wave 2 = 20, Wave 3 = 26 ... Wave 100 = 1,008!
+            // Cadence: Every 25th enemy is a FULL BOSS (alternating Ground Goliath & Aerial Dreadnought),
+            // every 12th enemy is a Heavy Gunship Mini-Boss (plus Wave 2 climax spawns Goliath on #20)!
+            int totalEnemies = 8 + waveNum * 6 + (waveNum * waveNum) / 25;
+            bool hasBoss = false;
+
+            for (int n = 1; n <= totalEnemies; n++)
+            {
+                if (n % 25 == 0 || (waveNum == 2 && n == totalEnemies))
+                {
+                    _bossAlternator++;
+                    EnemyKind bossKind = (_bossAlternator % 2 == 1) ? EnemyKind.GroundBossColossus : EnemyKind.SectorBoss;
+                    _waveSpawnQueue.Enqueue(bossKind);
+                    hasBoss = true;
+                }
+                else if (n % 12 == 0)
+                {
+                    _waveSpawnQueue.Enqueue(EnemyKind.MiniBossGunship);
+                }
+                else
+                {
+                    int mod = n % 5;
+                    if (mod == 0 || mod == 3) _waveSpawnQueue.Enqueue(EnemyKind.AirStriker);
+                    else if (mod == 1) _waveSpawnQueue.Enqueue(EnemyKind.GroundScout);
+                    else if (mod == 2) _waveSpawnQueue.Enqueue(EnemyKind.GroundRobot);
+                    else _waveSpawnQueue.Enqueue(EnemyKind.GroundJuggernaut);
+                }
+            }
+
+            _nextWaveSpawnTime = Time.time + 0.45f;
+            if (hasBoss) _fx.PlayBossArrivalMusic();
+            else _fx.PlayWaveStartMusic();
+
+            PushFeed("WAVE " + waveNum + " — " + totalEnemies + " HOSTILES" + (hasBoss ? " · BOSSES INBOUND!" : ""));
+        }
+
+        private void UpdateFiniteWaveDirector()
+        {
+            float t = Time.time;
+
+            if (_inWaveIntermission)
+            {
+                if (Input.GetKeyDown(KeyCode.N) || t >= _intermissionEndsAt)
+                    StartFiniteWave(_waveNumber + 1);
+                return;
+            }
+
+            // Up to 24 concurrent active hostiles on screen!
+            int maxConcurrent = Mathf.Min(24, 10 + _waveNumber * 2);
+            if (_waveSpawnQueue.Count > 0 && _enemies.Count < maxConcurrent && t >= _nextWaveSpawnTime)
+            {
+                EnemyKind nextKind = _waveSpawnQueue.Dequeue();
+                SwarmPersonality p = (SwarmPersonality)UnityEngine.Random.Range(0, 4);
+                SpawnEnemyUnit(nextKind, Vector3.zero, p);
+                _nextWaveSpawnTime = t + Mathf.Max(0.35f, 0.95f - _waveNumber * 0.04f);
+            }
+
+            if (_waveSpawnQueue.Count == 0 && _enemies.Count == 0)
+            {
+                _inWaveIntermission = true;
+                _intermissionEndsAt = t + WaveIntermissionDuration;
+                int bonus = 90 * _waveNumber;
+                _carriedShards += bonus;
+                _shieldHp = MaxShield();
+                _fx.PlayWaveClearMusic();
+                PushFeed("★ WAVE " + _waveNumber + " CLEARED! +" + bonus + " Shards · [N] Launch Wave " + (_waveNumber + 1));
+            }
+        }
+
+        // ==================== FINITE AMMO RELOAD, [G] GRENADE, [F] GRAPPLE & [Q] DASH ====================
+
+        private void StartReload()
+        {
+            if (_isReloading || _ammoInMag >= MaxMagSize()) return;
+            if (_reserveAmmo <= 0)
+            {
+                PushFeed("OUT OF RESERVE AMMO! Scoop enemy drops or buy at Ammo Terminal (40 Shards)");
+                return;
+            }
+            _isReloading = true;
+            _reloadStartedAt = Time.time;
+            _reloadFinishesAt = Time.time + (_upgRapidPlasma ? 0.85f : 1.10f);
+            _fx.PlayReload();
+        }
+
+        private void UpdateReloadState()
+        {
+            if (Input.GetKeyDown(KeyCode.R)) StartReload();
+            if (_isReloading)
+            {
+                float progress = Mathf.InverseLerp(_reloadStartedAt, _reloadFinishesAt, Time.time);
+                if (_rifle != null) _rifle.AnimateReload(true, progress);
+                if (Time.time >= _reloadFinishesAt)
+                {
+                    _isReloading = false;
+                    int needed = MaxMagSize() - _ammoInMag;
+                    int taken = Mathf.Min(needed, _reserveAmmo);
+                    _ammoInMag += taken;
+                    _reserveAmmo -= taken;
+                    if (_rifle != null) _rifle.AnimateReload(false, 0f);
+                }
+            }
+            else if (_rifle != null)
+            {
+                _rifle.AnimateReload(false, 0f);
+            }
+        }
+
+        private void InitGrappleLineAndAnchor()
+        {
+            var go = new GameObject("AnimatedGrappleTether");
+            _grappleLine = go.AddComponent<LineRenderer>();
+            _grappleLine.positionCount = 14;
+            _grappleLine.startWidth = 0.08f;
+            _grappleLine.endWidth = 0.04f;
+            _grappleLine.material = new Material(Shader.Find("Sprites/Default"));
+            _grappleLine.startColor = new Color(0.18f, 0.95f, 1f);
+            _grappleLine.endColor = new Color(0.85f, 0.98f, 1f);
+            _grappleLine.enabled = false;
+
+            _grappleAnchorVisual = new GameObject("GrappleAnchorClaw");
+            Material glow = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(0.18f, 0.95f, 1f));
+            var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            DestroyImmediate(ring.GetComponent<Collider>());
+            ring.transform.SetParent(_grappleAnchorVisual.transform, false);
+            ring.transform.localScale = new Vector3(0.85f, 0.08f, 0.85f);
+            ring.GetComponent<Renderer>().sharedMaterial = glow;
+            var core = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            DestroyImmediate(core.GetComponent<Collider>());
+            core.transform.SetParent(_grappleAnchorVisual.transform, false);
+            core.transform.localScale = Vector3.one * 0.36f;
+            core.GetComponent<Renderer>().sharedMaterial = glow;
+            _grappleAnchorVisual.SetActive(false);
+        }
+
+        private void UpdateAbilitiesInput()
+        {
+            if (Cursor.lockState != CursorLockMode.Locked) return;
+
+            // [G] = THROW PLASMA FRAG GRENADE!
+            if (Input.GetKeyDown(KeyCode.G) && Time.time >= _nextGrenadeTime)
+            {
+                if (IsPlayerInSafeHouse())
+                {
+                    PushFeed("Weapons & Grenades safetied inside Sanctuary");
+                }
+                else
+                {
+                    ThrowPlayerGrenade();
+                }
+            }
+
+            // [F] = GRAPPLING HOOK!
+            if (Input.GetKeyDown(KeyCode.F) && Time.time >= _nextGrappleTime)
+            {
+                Ray ray = _fpsCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+                _grapplePoint = Physics.Raycast(ray, out RaycastHit hit, 105f)
+                    ? hit.point
+                    : ray.origin + ray.direction * 38f + Vector3.up * 5f;
+                _isGrappling = true;
+                _nextGrappleTime = Time.time + GrappleCooldownDuration();
+                _fx.PlayGrapple();
+                _fx.SpawnShatterBurst(_grapplePoint, new Color(0.20f, 0.95f, 1f), 10);
+            }
+
+            if (Input.GetKeyUp(KeyCode.F) || Input.GetKeyDown(KeyCode.Space))
+            {
+                if (_isGrappling)
+                {
+                    _velocity.y = Mathf.Max(_velocity.y, 8.2f);
+                    _isGrappling = false;
+                }
+            }
+
+            // [Q] / LeftCtrl = KINETIC DASH!
+            if ((Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.LeftControl)) && Time.time >= _nextDashTime)
+            {
+                float h = Input.GetAxisRaw("Horizontal");
+                float v = Input.GetAxisRaw("Vertical");
+                Vector3 dir = (_playerRoot.forward * v + _playerRoot.right * h);
+                if (dir.sqrMagnitude < 0.01f) dir = _playerRoot.forward;
+                _dashDirection = dir.normalized;
+                _dashActiveUntil = Time.time + 0.18f;
+                _nextDashTime = Time.time + DashCooldownDuration();
+                _velocity = _dashDirection * (_upgSpeedBoosters ? 38f : 32f) + Vector3.up * 2.5f;
+                _cameraShake = Mathf.Max(_cameraShake, 0.16f);
+                _fx.PlayDash();
+            }
+        }
+
+        private void ThrowPlayerGrenade()
+        {
+            _nextGrenadeTime = Time.time + GrenadeCooldownSeconds;
+            _fx.PlayGrenadeThrow();
+
+            Vector3 spawnPos = _fpsCamera.transform.position + _fpsCamera.transform.forward * 0.9f - _fpsCamera.transform.up * 0.15f;
+            var go = IdhHighFidelityMeshes.CreatePlayerGrenadeVisual(_darkMetalMat, new Color(1.0f, 0.56f, 0.12f));
+            go.transform.position = spawnPos;
+
+            Vector3 throwVel = _fpsCamera.transform.forward * 24f + Vector3.up * 5.8f + _velocity * 0.25f;
+            int dmg = Mathf.RoundToInt((8 + _waveNumber * 2) * GrenadeDamageScale() * (_upgApexDamage ? 1.75f : 1f));
+
+            _playerGrenades.Add(new PlayerGrenade
+            {
+                Go = go,
+                Velocity = throwVel,
+                DetonateAt = Time.time + 1.35f,
+                BlastRadius = 12.0f,
+                Damage = dmg,
+                Bounces = 0
+            });
+        }
+
+        private void UpdatePlayerGrenades()
+        {
+            float t = Time.time;
+            float dt = Time.deltaTime;
+
+            for (int i = _playerGrenades.Count - 1; i >= 0; i--)
+            {
+                var g = _playerGrenades[i];
+                if (g.Go == null) { _playerGrenades.RemoveAt(i); continue; }
+
+                g.Velocity += Vector3.down * 22f * dt;
+                Vector3 prev = g.Go.transform.position;
+                Vector3 next = prev + g.Velocity * dt;
+                g.Go.transform.Rotate(new Vector3(240f, 360f, 180f) * dt);
+
+                bool detonateNow = t >= g.DetonateAt;
+
+                // Direct enemy contact detonates immediately!
+                foreach (var e in _enemies)
+                {
+                    if (e != null && Vector3.Distance(next, e.transform.position + Vector3.up * 1.2f) < (e.IsBoss() ? 4.2f : 2.1f))
+                    {
+                        detonateNow = true;
+                        break;
+                    }
+                }
+
+                // Terrain/wall bounce
+                if (!detonateNow && Physics.Linecast(prev, next, out RaycastHit hit))
+                {
+                    if (hit.collider.GetComponentInParent<IdhEnemyUnit>() != null)
+                    {
+                        detonateNow = true;
+                        next = hit.point;
+                    }
+                    else
+                    {
+                        next = hit.point + hit.normal * 0.22f;
+                        g.Velocity = Vector3.Reflect(g.Velocity, hit.normal) * 0.48f;
+                        g.Bounces++;
+                        _fx.PlayGrenadeBounceAt(next);
+                        if (g.Bounces >= 2) detonateNow = true;
+                    }
+                }
+
+                float floorY = IdhProceduralPbr.SampleTerrainHeight(next.x, next.z, _sectorPositions) + 0.22f;
+                if (!detonateNow && next.y < floorY)
+                {
+                    next.y = floorY;
+                    g.Velocity.y = Mathf.Abs(g.Velocity.y) * 0.45f;
+                    g.Velocity.x *= 0.65f;
+                    g.Velocity.z *= 0.65f;
+                    g.Bounces++;
+                    _fx.PlayGrenadeBounceAt(next);
+                }
+
+                g.Go.transform.position = next;
+
+                if (detonateNow)
+                {
+                    DetonatePlayerGrenade(g, next);
+                    Destroy(g.Go);
+                    _playerGrenades.RemoveAt(i);
+                }
+            }
+        }
+
+        private void DetonatePlayerGrenade(PlayerGrenade g, Vector3 center)
+        {
+            _fx.SpawnRealExplosion(center, new Color(1.0f, 0.52f, 0.14f), g.BlastRadius * 0.85f, true);
+            _cameraShake = Mathf.Max(_cameraShake, 0.55f);
+
+            int hits = 0;
+            foreach (var enemy in new List<IdhEnemyUnit>(_enemies))
+            {
+                if (enemy == null) continue;
+                float dist = Vector3.Distance(enemy.transform.position + Vector3.up * 1.2f, center);
+                if (dist <= g.BlastRadius)
+                {
+                    float falloff = Mathf.Lerp(1.0f, 0.45f, dist / g.BlastRadius);
+                    int dmg = Mathf.Max(2, Mathf.RoundToInt(g.Damage * falloff));
+                    DamageEnemy(enemy, dmg, enemy.transform.position + Vector3.up * 1.2f, true);
+                    hits++;
+                }
+            }
+            if (hits > 0) _hitmarkerUntil = Time.time + 0.24f;
+        }
+
+        // ==================== MOVEMENT, FOOTSTEPS, JETPACK AUDIO+VFX & RMB ADS ====================
+
+        private void UpdateFirstPersonMovementAndAds()
+        {
+            bool wantsAds = Cursor.lockState == CursorLockMode.Locked && !_isReloading && Input.GetMouseButton(1);
+            _adsBlend = Mathf.MoveTowards(_adsBlend, wantsAds ? 1f : 0f, 10f * Time.deltaTime);
+
+            if (_fpsCamera != null)
+                _fpsCamera.fieldOfView = Mathf.Lerp(_baseFov, 42f, _adsBlend);
+
+            if (Cursor.lockState == CursorLockMode.Locked)
+            {
+                float sens = Mathf.Lerp(2.4f, 1.45f, _adsBlend);
+                _yaw += Input.GetAxis("Mouse X") * sens;
+                _pitch = Mathf.Clamp(_pitch - Input.GetAxis("Mouse Y") * (sens * 0.88f), -80f, 80f);
+                _playerRoot.rotation = Quaternion.Euler(0f, _yaw, 0f);
+            }
+
+            Vector3 shakeOffset = Vector3.zero;
+            if (_cameraShake > 0.001f)
+            {
+                float shakeScale = Mathf.Lerp(0.15f, 0.06f, _adsBlend);
+                shakeOffset = UnityEngine.Random.insideUnitSphere * _cameraShake * shakeScale;
+                _cameraShake = Mathf.Max(0f, _cameraShake - 3.8f * Time.deltaTime);
+            }
+            _fpsCamera.transform.localPosition = new Vector3(0f, 0.72f, 0f) + shakeOffset;
+            _fpsCamera.transform.localRotation = Quaternion.Euler(_pitch, 0f, 0f);
+
+            bool grounded = _cc.isGrounded;
+            float h = Input.GetAxisRaw("Horizontal");
+            float v = Input.GetAxisRaw("Vertical");
+            bool sprint = Input.GetKey(KeyCode.LeftShift) && _adsBlend < 0.25f;
+            float speedMult = (_upgSpeedBoosters ? 1.35f : 1.0f) * Mathf.Lerp(1f, 0.72f, _adsBlend);
+            float moveSpeed = (sprint ? 17.8f : 11.4f) * speedMult;
+            Vector3 wishMove = (_playerRoot.forward * v + _playerRoot.right * h).normalized * moveSpeed;
+
+            bool jetpackingNow = false;
+
+            if (_isGrappling)
+            {
+                Vector3 toAnchor = _grapplePoint - _playerRoot.position;
+                if (toAnchor.magnitude < 4.5f) { _isGrappling = false; _velocity.y = Mathf.Max(_velocity.y, 8.5f); }
+                else { _velocity = Vector3.Lerp(_velocity, toAnchor.normalized * 36f + Vector3.up * 5.0f, 7f * Time.deltaTime); }
+            }
+            else if (Time.time < _dashActiveUntil)
+            {
+                _velocity = Vector3.Lerp(_velocity, _dashDirection * 32f, 10f * Time.deltaTime);
+            }
+            else
+            {
+                float blend = grounded ? 14f : 3.2f;
+                _velocity.x = Mathf.Lerp(_velocity.x, wishMove.x, blend * Time.deltaTime);
+                _velocity.z = Mathf.Lerp(_velocity.z, wishMove.z, blend * Time.deltaTime);
+
+                if (grounded)
+                {
+                    if (_velocity.y < -2f) _velocity.y = -2f;
+                    if (Input.GetKeyDown(KeyCode.Space)) { _velocity.y = _upgTurboJetpack ? 12.2f : 9.8f; _fx.PlayJump(); }
+                }
+                else if (Input.GetKey(KeyCode.Space) && _jetpackFuel > 2f)
+                {
+                    jetpackingNow = true;
+                    _velocity.y = Mathf.Lerp(_velocity.y, _upgTurboJetpack ? 11.2f : 8.2f, 6.5f * Time.deltaTime);
+                    _jetpackFuel = Mathf.Max(0f, _jetpackFuel - (_upgTurboJetpack ? 26f : 38f) * Time.deltaTime);
+                }
+                else
+                {
+                    _velocity.y -= 23f * Time.deltaTime;
+                }
+            }
+
+            // Jetpack looping thruster audio + glowing exhaust plasma plume!
+            _fx.SetJetpackThrusting(jetpackingNow, Time.deltaTime);
+            if (jetpackingNow && Time.time >= _nextJetpackPuffAt)
+            {
+                _nextJetpackPuffAt = Time.time + 0.06f;
+                _fx.SpawnJetpackExhaustPuff(_playerRoot.position + Vector3.down * 0.85f);
+                _cameraShake = Mathf.Max(_cameraShake, 0.05f);
+            }
+
+            // Paced canyon gravel footsteps when grounded & moving!
+            if (grounded && wishMove.magnitude > 1.0f && Time.time >= _nextFootstepAt)
+            {
+                _fx.PlayFootstep(sprint);
+                _nextFootstepAt = Time.time + (sprint ? 0.27f : 0.40f);
+            }
+
+            _cc.Move(_velocity * Time.deltaTime);
+
+            Vector3 p = _playerRoot.position;
+            float terrainY = IdhProceduralPbr.SampleTerrainHeight(p.x, p.z, _sectorPositions);
+            if (p.y < terrainY + 0.9f)
+            {
+                _cc.enabled = false;
+                _playerRoot.position = new Vector3(p.x, terrainY + 1.05f, p.z);
+                _cc.enabled = true;
+                if (_velocity.y < 0f) _velocity.y = 0f;
+            }
+            Vector2 horiz = new Vector2(_playerRoot.position.x, _playerRoot.position.z);
+            if (horiz.magnitude > 96f)
+            {
+                horiz = horiz.normalized * 96f;
+                _cc.enabled = false;
+                _playerRoot.position = new Vector3(horiz.x, _playerRoot.position.y, horiz.y);
+                _cc.enabled = true;
+            }
+
+            if (_cc.isGrounded && !_wasGrounded) _fx.PlayLand();
+            _wasGrounded = _cc.isGrounded;
+
+            // Animated multi-segment crackling plasma grapple tether + 3D anchor claw!
+            if (_grappleLine != null)
+            {
+                _grappleLine.enabled = _isGrappling;
+                if (_grappleAnchorVisual != null) _grappleAnchorVisual.SetActive(_isGrappling);
+
+                if (_isGrappling)
+                {
+                    Vector3 handOrigin = _fpsCamera.transform.position - _fpsCamera.transform.right * 0.34f - _fpsCamera.transform.up * 0.22f;
+                    Vector3 right = _fpsCamera.transform.right;
+                    Vector3 up = _fpsCamera.transform.up;
+                    int segs = _grappleLine.positionCount;
+                    for (int i = 0; i < segs; i++)
+                    {
+                        float f = i / (float)(segs - 1);
+                        Vector3 basePt = Vector3.Lerp(handOrigin, _grapplePoint, f);
+                        float amp = Mathf.Sin(f * Mathf.PI) * 0.26f;
+                        float wave = Time.time * 28f + f * 18f;
+                        Vector3 coil = (right * Mathf.Cos(wave) + up * Mathf.Sin(wave)) * amp;
+                        _grappleLine.SetPosition(i, basePt + coil);
+                    }
+                    if (_grappleAnchorVisual != null)
+                    {
+                        _grappleAnchorVisual.transform.position = _grapplePoint;
+                        _grappleAnchorVisual.transform.Rotate(Vector3.up, 320f * Time.deltaTime, Space.Self);
+                    }
+                }
+            }
+
+            if (_rifle != null)
+            {
+                Transform t = _rifle.transform;
+                if (_isReloading)
+                {
+                    t.localRotation = Quaternion.Slerp(t.localRotation, Quaternion.Euler(36f, 22f, -18f), 12f * Time.deltaTime);
+                    t.localPosition = Vector3.Lerp(t.localPosition, _gunHipPos + new Vector3(-0.04f, -0.08f, -0.04f), 12f * Time.deltaTime);
+                }
+                else
+                {
+                    t.localRotation = Quaternion.Slerp(t.localRotation, Quaternion.identity, 16f * Time.deltaTime);
+                    float moving = wishMove.magnitude > 0.5f && _cc.isGrounded ? 1f : 0f;
+                    _walkBobTimer += Time.deltaTime * (sprint ? 12f : 8f) * moving;
+                    float bobScale = Mathf.Lerp(1f, 0.16f, _adsBlend);
+                    Vector3 bob = new Vector3(
+                        Mathf.Cos(_walkBobTimer * 0.5f) * 0.013f * moving * bobScale,
+                        Mathf.Abs(Mathf.Sin(_walkBobTimer)) * 0.016f * moving * bobScale,
+                        0f
+                    );
+                    Vector3 targetPose = Vector3.Lerp(_gunHipPos, _gunAdsPos, _adsBlend);
+                    t.localPosition = Vector3.Lerp(t.localPosition, targetPose + bob, 16f * Time.deltaTime);
+                }
+            }
+        }
+
+        private void UpdateAimAndFire()
+        {
+            _aimedTarget = null;
+            _aimedEnemy = null;
+
+            Ray aimRay = _fpsCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+            RaycastHit hit;
+            bool hasHit = Physics.Raycast(aimRay, out hit, 180f);
+            if (hasHit)
+            {
+                _aimedTarget = hit.collider.GetComponentInParent<IdhMoveTarget>();
+                _aimedEnemy = hit.collider.GetComponentInParent<IdhEnemyUnit>();
+            }
+
+            if (Input.GetKeyDown(KeyCode.E) && _aimedTarget != null)
+            {
+                ExecuteCrystalTarget(_aimedTarget);
+                return;
+            }
+
+            if (_isReloading) return;
+
+            bool rapidMode = _upgRapidPlasma || IsOverdriveActive();
+            bool fireInput = Cursor.lockState == CursorLockMode.Locked &&
+                             (rapidMode ? Input.GetMouseButton(0) : Input.GetMouseButtonDown(0));
+            float cooldown = IsOverdriveActive() ? 0.09f : (_upgRapidPlasma ? 0.13f : 0.22f);
+
+            if (fireInput && Time.time >= _nextFireTime)
+            {
+                if (IsPlayerInSafeHouse() && _aimedTarget == null)
+                {
+                    _nextFireTime = Time.time + 0.45f;
+                    PushFeed("🛡 WEAPONS SAFETIED — Step outside Sanctuary to engage hostiles");
+                    return;
+                }
+
+                // Always allow shooting Decision Crystals even if dry on ammo (or use [E]),
+                // while combat shots consume finite magazine & reserve ammunition!
+                if (_ammoInMag <= 0 && _aimedTarget == null)
+                {
+                    if (_reserveAmmo > 0) StartReload();
+                    else
+                    {
+                        _nextFireTime = Time.time + 0.5f;
+                        PushFeed("OUT OF AMMO! Collect enemy ammo cells or buy at Ammo Terminal (40 Shards)");
+                    }
+                    return;
+                }
+
+                if (!IsOverdriveActive() && _aimedTarget == null) _ammoInMag = Mathf.Max(0, _ammoInMag - 1);
+                _nextFireTime = Time.time + cooldown;
+                _fx.PlayBlaster(rapidMode);
+                _muzzleFlashUntil = Time.time + 0.055f;
+                _cameraShake = Mathf.Max(_cameraShake, Mathf.Lerp(0.18f, 0.08f, _adsBlend));
+
+                Vector3 muzzle = (_rifle != null && _rifle.MuzzleTip != null)
+                    ? _rifle.MuzzleTip.position
+                    : _fpsCamera.transform.position;
+                Vector3 endPoint = hasHit ? hit.point : aimRay.origin + aimRay.direction * 115f;
+
+                if (_rifle != null)
+                {
+                    Vector3 basePose = Vector3.Lerp(_gunHipPos, _gunAdsPos, _adsBlend);
+                    float kick = Mathf.Lerp(0.095f, 0.042f, _adsBlend);
+                    _rifle.transform.localPosition = basePose + new Vector3(0f, kick * 0.2f, -kick);
+                }
+
+                Color beamCol = IsOverdriveActive()
+                    ? new Color(1.0f, 0.84f, 0.16f)
+                    : (_upgApexDamage ? new Color(1.0f, 0.62f, 0.14f)
+                    : (_upgShockwaveRounds ? new Color(0.24f, 0.68f, 1.0f) : new Color(0.10f, 0.92f, 1.0f)));
+                SpawnLaserTracer(muzzle, endPoint, beamCol, _upgShockwaveRounds ? 0.10f : 0.06f);
+
+                if (_aimedTarget != null)
+                {
+                    _hitmarkerUntil = Time.time + 0.18f;
+                    ExecuteCrystalTarget(_aimedTarget);
+                }
+                else if (_aimedEnemy != null)
+                {
+                    _hitmarkerUntil = Time.time + 0.18f;
+                    int baseDmg = (_upgShockwaveRounds ? 2 : 1) * (IsOverdriveActive() ? 2 : 1) * (_upgApexDamage ? 2 : 1);
+                    int scaledDmg = Mathf.Max(1, Mathf.RoundToInt(baseDmg * WeaponDamageScale()));
+                    DamageEnemy(_aimedEnemy, scaledDmg, hit.point, false);
+
+                    if (_upgShockwaveRounds)
+                    {
+                        _fx.SpawnRealExplosion(hit.point, new Color(0.24f, 0.72f, 1.0f), 4.5f, false);
+                        int splashDmg = Mathf.Max(1, Mathf.RoundToInt(WeaponDamageScale()));
+                        foreach (var other in new List<IdhEnemyUnit>(_enemies))
+                        {
+                            if (other != null && other != _aimedEnemy &&
+                                Vector3.Distance(other.transform.position, hit.point) < 8f)
+                            {
+                                DamageEnemy(other, splashDmg, other.transform.position, true);
+                            }
+                        }
+                    }
+                }
+                else if (hasHit)
+                {
+                    _fx.SpawnShatterBurst(hit.point, beamCol, 6);
+                }
+
+                if (_ammoInMag <= 0) StartReload();
+            }
+        }
+
+        private void ExecuteCrystalTarget(IdhMoveTarget target)
+        {
+            if (target.Pending) return;
+            if (!_activeEncounters.TryGetValue(target.EntityId, out var enc)) return;
+            if (enc.Pending) return;
+
+            enc.Pending = true;
+            enc.ChosenTarget = target;
+            foreach (var t in enc.Targets) t.Pending = true;
+
+            _fx.SpawnShatterBurst(target.transform.position, Color.cyan, 14);
+            _client.SendPlayerAction(target.EntityId, target.MoveId);
+            PushFeed("COMMITTED: " + target.Label);
+        }
+
+        private void BlinkWarpToHighestPrioritySector()
+        {
+            ActiveEncounter top = null;
+            foreach (var kv in _activeEncounters)
+                if (top == null || kv.Value.Data.severity > top.Data.severity) top = kv.Value;
+
+            if (top == null) { PushFeed("All decision beacons clear"); return; }
+
+            Vector3 sectorPos = _sectorPositions[top.SectorIndex];
+            Vector3 inwardDir = (-new Vector3(sectorPos.x, 0f, sectorPos.z)).normalized;
+            Vector3 dest = sectorPos + inwardDir * 15.5f;
+            dest.y = IdhProceduralPbr.SampleTerrainHeight(dest.x, dest.z, _sectorPositions) + 1.6f;
+
+            _isGrappling = false;
+            _velocity = Vector3.zero;
+            _cc.enabled = false;
+            _playerRoot.position = dest;
+            _cc.enabled = true;
+
+            Vector3 lookDir = (sectorPos + Vector3.up * 2.5f) - _fpsCamera.transform.position;
+            _yaw = Quaternion.LookRotation(lookDir.normalized).eulerAngles.y;
+            _pitch = 0f;
+            _playerRoot.rotation = Quaternion.Euler(0f, _yaw, 0f);
+            _fpsCamera.transform.localRotation = Quaternion.identity;
+            _fx.PlayPowerup();
+        }
+
+        // ==================== DEATH & REDEPLOY ====================
+
+        private void DamagePlayer(int amount)
+        {
+            if (_isDead || IsPlayerInSafeHouse()) return;
+            _lastDamageTime = Time.time;
+            _damageFlashUntil = Time.time + 0.25f;
+            _cameraShake = Mathf.Max(_cameraShake, 0.44f);
+            _fx.PlayPlayerHit();
+
+            if (_shieldHp > 0f)
+            {
+                float absorbed = Mathf.Min(_shieldHp, amount);
+                _shieldHp -= absorbed;
+                float overflow = amount - absorbed;
+                if (overflow > 0f) _hullHp = Mathf.Max(0f, _hullHp - overflow);
+            }
+            else
+            {
+                _hullHp = Mathf.Max(0f, _hullHp - amount);
+            }
+
+            if (_hullHp <= 0f) TriggerPlayerDeath();
+        }
+
+        private void TriggerPlayerDeath()
+        {
+            _isDead = true;
+            _isGrappling = false;
+            _adsBlend = 0f;
+            _velocity = Vector3.zero;
+            _fx.SetJetpackThrusting(false, 1f);
+            _fx.PlayDeath();
+            LockCursor(false);
+
+            int salvaged = Mathf.FloorToInt(_carriedShards * 0.40f);
+            int lost = _carriedShards - salvaged;
+            _bankedShards += salvaged;
+            _carriedShards = 0;
+
+            if (_score > _highScore)
+            {
+                _highScore = _score;
+                PlayerPrefs.SetInt(PrefsHighScoreKey, _highScore);
+            }
+            PlayerPrefs.SetInt(PrefsBankKey, _bankedShards);
+            PlayerPrefs.Save();
+
+            int nextWave = Mathf.Max(1, _waveNumber - 1);
+            _deathSummary =
+                "Score Lost: " + _score + "  (Personal Best: " + _highScore + ")\n" +
+                "Carried Shards Salvaged (40%): +" + salvaged + " -> Bank Vault (" + _bankedShards + ")\n" +
+                "Carried Shards Lost (60%): -" + lost + "\n" +
+                "Run Perks reset — reclaim them inside the Bunker, Cavern, Citadel, or Sanctum.\n" +
+                "Redeploying at Wave " + nextWave + " inside Central Hub Sanctuary.";
+
+            _waveNumber = nextWave;
+            _score = 0;
+            _comboMultiplier = 1;
+            _upgRapidPlasma = false;
+            _upgShockwaveRounds = false;
+            _upgTurboJetpack = false;
+            _upgSpeedBoosters = false;
+            _upgShieldMatrix = false;
+            _upgApexDamage = false;
+            _weaponMkLevel = 1;
+            RefreshRifleVisuals();
+
+            foreach (var ped in _pedestals)
+            {
+                ped.Claimed = false;
+                if (ped.HoloVisual != null) ped.HoloVisual.SetActive(true);
+            }
+        }
+
+        private void RedeployAfterDeath()
+        {
+            _isDead = false;
+            _hullHp = MaxHull();
+            _shieldHp = MaxShield();
+            _ammoInMag = MaxMagSize();
+            _reserveAmmo = 96;
+            _isReloading = false;
+            _jetpackFuel = 100f;
+
+            foreach (var p in _enemyProjectiles) if (p.Go != null) Destroy(p.Go);
+            _enemyProjectiles.Clear();
+            foreach (var g in _playerGrenades) if (g.Go != null) Destroy(g.Go);
+            _playerGrenades.Clear();
+            foreach (var d in _ammoDrops) if (d.Go != null) Destroy(d.Go);
+            _ammoDrops.Clear();
+            foreach (var e in _enemies) if (e != null) Destroy(e.gameObject);
+            _enemies.Clear();
+
+            _cc.enabled = false;
+            _playerRoot.position = new Vector3(0f, 1.5f, -4f);
+            _cc.enabled = true;
+            _yaw = 0f;
+            _pitch = 0f;
+            LockCursor(true);
+            StartFiniteWave(_waveNumber);
+        }
+
+        private void RegisterComboAndRewards(int basePoints, int baseShards)
+        {
+            if (Time.time < _comboExpiresAt) _comboMultiplier = Mathf.Min(5, _comboMultiplier + 1);
+            else _comboMultiplier = 1;
+            _comboExpiresAt = Time.time + 9.0f;
+
+            float mult = 1.25f * (1f + (_waveNumber - 1) * 0.2f);
+            _score += Mathf.RoundToInt(basePoints * _comboMultiplier * mult);
+            _carriedShards += Mathf.RoundToInt(baseShards * _comboMultiplier * mult);
+        }
+
+        private void UpdateComboAndRegen()
+        {
+            if (_comboMultiplier > 1 && Time.time >= _comboExpiresAt) _comboMultiplier = 1;
+            RefreshRifleVisuals();
+
+            if (_shieldHp < MaxShield() && (IsPlayerInSafeHouse() || Time.time - _lastDamageTime >= 4.2f))
+            {
+                float rate = IsPlayerInSafeHouse() ? 50f : (_upgShieldMatrix ? 36f : 24f);
+                _shieldHp = Mathf.Min(MaxShield(), _shieldHp + rate * Time.deltaTime);
+            }
+
+            if (_cc.isGrounded)
+            {
+                float jpRegen = _upgTurboJetpack ? 68f : 38f;
+                _jetpackFuel = Mathf.Min(100f, _jetpackFuel + jpRegen * Time.deltaTime);
+            }
+        }
+
+        // ==================== DECISION ENCOUNTERS ====================
+
+        private static DecisionTier ClassifyDecisionTier(GameSpawnEntityParams e)
+        {
+            bool lowRev = !string.IsNullOrEmpty(e.reversibility) && e.reversibility != "HIGH";
+            if (e.severity >= 0.76f || lowRev) return DecisionTier.Critical;
+            if (e.severity >= 0.52f) return DecisionTier.Elevated;
+            return DecisionTier.Routine;
+        }
+
+        private void HandleSpawnEntity(GameSpawnEntityParams entity)
+        {
+            if (_activeEncounters.ContainsKey(entity.entity_id)) return;
+            if (_radarQueue.Exists(e => e.entity_id == entity.entity_id)) return;
+
+            int sectorIdx = ParseSectorIndex(entity.stream_id);
+            if (_activeEncounters.Count >= MaxSimultaneousEncounters || IsSectorOccupied(sectorIdx))
+            {
+                _radarQueue.Add(entity);
+                _radarQueue.Sort((a, b) => b.severity.CompareTo(a.severity));
+                return;
+            }
+            DeployEncounter(entity);
+        }
+
+        private bool IsSectorOccupied(int sectorIdx)
+        {
+            foreach (var kv in _activeEncounters)
+                if (kv.Value.SectorIndex == sectorIdx) return true;
+            return false;
+        }
+
+        private void DeployEncounter(GameSpawnEntityParams entity)
+        {
+            int sectorIdx = ParseSectorIndex(entity.stream_id);
+            DecisionTier tier = ClassifyDecisionTier(entity);
+            Vector3 basePos = _sectorPositions[sectorIdx];
+            Color accent = tier == DecisionTier.Critical ? new Color(1f, 0.16f, 0.26f) : ArchetypeColor(entity.archetype);
+
+            var root = new GameObject("Encounter_" + entity.entity_id);
+            root.transform.position = basePos;
+
+            float coreScale = tier == DecisionTier.Critical ? 4.4f : (tier == DecisionTier.Elevated ? 3.5f : 2.8f);
+            var core = IdhHighFidelityMeshes.CreateDecisionCrystalCore(coreScale, accent, _darkMetalMat);
+            core.transform.SetParent(root.transform, false);
+            core.transform.localPosition = new Vector3(0f, 0.30f, 0f);
+
+            var beam = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            DestroyImmediate(beam.GetComponent<Collider>());
+            beam.transform.SetParent(root.transform, false);
+            beam.transform.localPosition = new Vector3(0f, 45f, 0f);
+            float beamWidth = tier == DecisionTier.Critical ? 1.15f : (tier == DecisionTier.Elevated ? 0.78f : 0.50f);
+            beam.transform.localScale = new Vector3(beamWidth, 45f, beamWidth);
+            SetMaterialColor(beam, accent, true);
+
+            var enc = new ActiveEncounter
+            {
+                Data = entity,
+                Tier = tier,
+                SectorIndex = sectorIdx,
+                Root = root,
+                CoreVisual = core,
+                SkyBeam = beam,
+            };
+
+            if (entity.available_moves != null)
+            {
+                Vector3 towardCenter = (-new Vector3(basePos.x, 0f, basePos.z)).normalized;
+                Vector3 side = Vector3.Cross(Vector3.up, towardCenter).normalized;
+                int count = entity.available_moves.Length;
+
+                for (int i = 0; i < count; i++)
+                {
+                    var move = entity.available_moves[i];
+                    float offset = (i - (count - 1) * 0.5f) * 5.2f;
+                    Vector3 localPos = towardCenter * 4.5f + side * offset + new Vector3(0f, 2.2f, 0f);
+
+                    Color moveColor;
+                    if (!move.reversible) moveColor = new Color(0.98f, 0.18f, 0.28f);
+                    else if (move.risk_delta < -0.05f) moveColor = new Color(0.10f, 0.90f, 1.0f);
+                    else if (entity.upside_variance >= 0.60f && move.risk_delta >= 0f) moveColor = new Color(0.78f, 0.34f, 1.0f);
+                    else if (move.risk_delta > 0.05f) moveColor = new Color(1.0f, 0.68f, 0.14f);
+                    else moveColor = new Color(0.20f, 0.94f, 0.58f);
+
+                    var crystal = IdhHighFidelityMeshes.CreateOptionCrystalTarget(moveColor, _darkMetalMat);
+                    crystal.name = "MoveCrystal_" + move.move_id;
+                    crystal.transform.SetParent(root.transform, false);
+                    crystal.transform.localPosition = localPos;
+
+                    var hitCol = crystal.AddComponent<BoxCollider>();
+                    hitCol.size = new Vector3(1.8f, 2.5f, 1.8f);
+                    hitCol.center = Vector3.zero;
+
+                    var target = crystal.AddComponent<IdhMoveTarget>();
+                    target.EntityId = entity.entity_id;
+                    target.MoveId = move.move_id;
+                    target.Label = move.label;
+                    target.TradeoffSummary = move.tradeoff_summary;
+                    target.Cost = move.cost;
+                    target.RiskDelta = move.risk_delta;
+                    target.Reversible = move.reversible;
+                    target.Archetype = entity.archetype;
+                    target.UpsideVariance = entity.upside_variance;
+                    target.Tier = tier;
+                    enc.Targets.Add(target);
+                }
+            }
+
+            _activeEncounters[entity.entity_id] = enc;
+
+            if (tier == DecisionTier.Critical)
+            {
+                SpawnEnemyUnit(EnemyKind.GroundBossColossus, basePos, SwarmPersonality.BlinkyPursuer);
+                _fx.PlayBossArrivalMusic();
+                PushFeed("🔥 CRITICAL SECTOR " + (sectorIdx + 1).ToString("00") + " — Sanctuary Shield ON!");
+            }
+            else if (tier == DecisionTier.Elevated)
+            {
+                SpawnEnemyUnit(EnemyKind.MiniBossGunship, basePos, SwarmPersonality.InkyFlanker);
+                _fx.PlayPowerup();
+                PushFeed("⚠ ELEVATED SECTOR " + (sectorIdx + 1).ToString("00") + " — Sanctuary Shield ON!");
+            }
+            else
+            {
+                _fx.PlayPowerup();
+                PushFeed("SECTOR " + (sectorIdx + 1).ToString("00") + " DECISION LIVE — Sanctuary Shield ON!");
+            }
+        }
+
+        private void HandleResolveEntity(GameResolveEntityParams res)
+        {
+            _radarQueue.RemoveAll(e => e.entity_id == res.entity_id);
+
+            if (_activeEncounters.TryGetValue(res.entity_id, out var enc))
+            {
+                int sectorIdx = enc.SectorIndex;
+                Vector3 pos = _sectorPositions[sectorIdx] + Vector3.up * 2.5f;
+                if (res.status == "RESOLVED") ApplyDecisionConsequences(enc, pos);
+                else PushFeed(res.entity_id + ": " + res.status);
+
+                if (enc.Root != null) Destroy(enc.Root);
+                _activeEncounters.Remove(res.entity_id);
+                TriggerPostDecisionCountdown(sectorIdx);
+            }
+
+            while (_activeEncounters.Count < MaxSimultaneousEncounters)
+            {
+                int nextIdx = -1;
+                for (int i = 0; i < _radarQueue.Count; i++)
+                    if (!IsSectorOccupied(ParseSectorIndex(_radarQueue[i].stream_id))) { nextIdx = i; break; }
+                if (nextIdx < 0) break;
+                var next = _radarQueue[nextIdx];
+                _radarQueue.RemoveAt(nextIdx);
+                DeployEncounter(next);
+            }
+        }
+
+        private void ApplyDecisionConsequences(ActiveEncounter enc, Vector3 sectorCenter)
+        {
+            _cameraShake = 0.45f;
+            _fx.SpawnRealExplosion(sectorCenter, ArchetypeColor(enc.Data.archetype), 12f, true);
+
+            int tierMult = enc.Tier == DecisionTier.Critical ? 3 : (enc.Tier == DecisionTier.Elevated ? 2 : 1);
+            var chosen = enc.ChosenTarget;
+
+            if (chosen != null && chosen.RiskDelta < -0.05f)
+            {
+                int hit = 0;
+                foreach (var enemy in new List<IdhEnemyUnit>(_enemies))
+                {
+                    if (enemy != null && Vector3.Distance(enemy.transform.position, sectorCenter) < 30f)
+                    {
+                        DamageEnemy(enemy, enemy.IsBoss() ? 8 : 99, enemy.transform.position, true);
+                        hit++;
+                    }
+                }
+                _shieldHp = Mathf.Min(MaxShield(), _shieldHp + 40f);
+                RegisterComboAndRewards(250 * tierMult, 95 * tierMult);
+                PushFeed("EMP SHOCKWAVE! Hit " + hit + " hostiles · Dome collapsing in 3s");
+            }
+            else if (chosen != null && chosen.UpsideVariance >= 0.60f && chosen.RiskDelta >= 0f)
+            {
+                _overdriveUntil = Time.time + 14f;
+                _ammoInMag = MaxMagSize();
+                RegisterComboAndRewards(350 * tierMult, 145 * tierMult);
+                PushFeed("OVERDRIVE BET! 14s Unlimited Rapid-Fire · Dome collapsing in 3s");
+            }
+            else if (chosen != null && chosen.RiskDelta > 0.05f)
+            {
+                RegisterComboAndRewards(140 * tierMult, 65 * tierMult);
+                PushFeed("DEFERRED (+Shards) · Dome collapsing in 3s");
+            }
+            else
+            {
+                _jetpackFuel = 100f;
+                _shieldHp = Mathf.Min(MaxShield(), _shieldHp + 30f);
+                _hullHp = Mathf.Min(MaxHull(), _hullHp + 20f);
+                RegisterComboAndRewards(210 * tierMult, 85 * tierMult);
+                PushFeed("BALANCED RELAY (+Hull, +Shields) · Dome collapsing in 3s");
+            }
+        }
+
+        // ==================== WORLD & SCULPTED ROOMS ====================
+
+        private GameObject CreateSolidBlock(Transform parent, string name, Vector3 pos, Vector3 scale, Vector3 euler, Material mat)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            if (parent != null) go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            go.transform.localRotation = Quaternion.Euler(euler);
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        private void BuildMultiZoneFrontierWorld()
+        {
+            float[] sectorElevations = { 2.4f, 0.6f, -1.2f, 2.8f, 0.4f, -1.5f, 3.2f, 0.8f, -1.0f, 1.8f };
+            for (int i = 0; i < SectorCount; i++)
+            {
+                float angle = (i / (float)SectorCount) * Mathf.PI * 2f;
+                _sectorPositions[i] = new Vector3(Mathf.Cos(angle) * SectorRingRadius, sectorElevations[i], Mathf.Sin(angle) * SectorRingRadius);
+                _sectorColors[i] = Color.HSVToRGB(i / (float)SectorCount, 0.72f, 0.90f);
+            }
+
+            IdhProceduralPbr.CreateSculptedCanyonTerrain(_sectorPositions);
+
+            IdhHighFidelityMeshes.CreateBeveledPad("CentralHubVaultPad", Vector3.zero, 8.2f, 1.0f, _hubVaultMat, new Color(1f, 0.80f, 0.24f));
+            var hubDome = CreateSanctuaryDomeVisual(Vector3.zero, 11.5f, out Renderer hubDomeRend);
+            _safeHouses.Add(new SafeHouseZone
+            {
+                Name = "CENTRAL HUB", Center = Vector3.zero, Radius = 11.5f, HasBank = true, AlwaysOn = true,
+                DomeVisual = hubDome, DomeRenderer = hubDomeRend
+            });
+
+            IdhHighFidelityMeshes.CreateOutpostShelter(new Vector3(0f, 0.05f, 11.5f), Quaternion.Euler(0f, 180f, 0f), _metalPadMat, _darkMetalMat, new Color(1f, 0.80f, 0.24f));
+            IdhHighFidelityMeshes.CreateSatelliteRelayTower(new Vector3(7.5f, 0.05f, 10.5f), Quaternion.Euler(0f, -145f, 0f), _metalPadMat, _darkMetalMat, new Color(0.16f, 0.90f, 1f));
+            SpawnPerkPedestal(new Vector3(-5.5f, 0.25f, 4.5f), PerkKind.MedGel, "MED-GEL DISPENSER", "+65% Hull HP", 80, true, new Color(0.2f, 1f, 0.45f), -1);
+            SpawnPerkPedestal(new Vector3(5.5f, 0.25f, 4.5f), PerkKind.AmmoSupply, "AMMO REQUISITION", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), -1);
+
+            for (int i = 0; i < SectorCount; i++)
+            {
+                float angle = (i / (float)SectorCount) * Mathf.PI * 2f;
+                Vector3 pos = _sectorPositions[i];
+
+                IdhHighFidelityMeshes.CreateBeveledPad("SectorPad_" + (i + 1).ToString("00"), pos, 7.6f, 1.0f, _metalPadMat, _sectorColors[i]);
+                var dome = CreateSanctuaryDomeVisual(pos, SafeHouseRadius, out Renderer domeRend);
+                dome.SetActive(false);
+                _safeHouses.Add(new SafeHouseZone
+                {
+                    Name = "SECTOR " + (i + 1).ToString("00"), Center = pos, Radius = SafeHouseRadius, HasBank = false,
+                    SectorIndex = i, AlwaysOn = false, DomeVisual = dome, DomeRenderer = domeRend
+                });
+
+                Vector3 outward = new Vector3(pos.x, 0f, pos.z).normalized;
+                Vector3 tangent = new Vector3(-Mathf.Sin(angle), 0f, Mathf.Cos(angle));
+
+                Vector3 bPos = pos + outward * 9.8f;
+                bPos.y = IdhProceduralPbr.SampleTerrainHeight(bPos.x, bPos.z, _sectorPositions) - 0.1f;
+                IdhHighFidelityMeshes.CreateOutpostShelter(bPos, Quaternion.LookRotation(-outward), _metalPadMat, _darkMetalMat, _sectorColors[i]);
+
+                Vector3 aPos = pos + tangent * 8.4f;
+                aPos.y = IdhProceduralPbr.SampleTerrainHeight(aPos.x, aPos.z, _sectorPositions) - 0.1f;
+                IdhHighFidelityMeshes.CreateSatelliteRelayTower(aPos, Quaternion.LookRotation(-outward), _metalPadMat, _darkMetalMat, _sectorColors[i]);
+            }
+
+            BuildRefinedRoomsAndCaves();
+
+            UnityEngine.Random.InitState(42);
+            for (int i = 0; i < 46; i++)
+            {
+                float r = UnityEngine.Random.Range(18f, 76f);
+                if (Mathf.Abs(r - SectorRingRadius) < 11.5f) continue;
+                float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                float px = Mathf.Cos(a) * r;
+                float pz = Mathf.Sin(a) * r;
+                if (TooCloseToAnyWing(px, pz)) continue;
+
+                float py = IdhProceduralPbr.SampleTerrainHeight(px, pz, _sectorPositions);
+                float sx = UnityEngine.Random.Range(2.2f, 4.6f);
+                float sy = UnityEngine.Random.Range(1.6f, 4.2f);
+                float sz = UnityEngine.Random.Range(2.2f, 4.4f);
+                IdhHighFidelityMeshes.CreateSculptedBoulder(
+                    new Vector3(px, py + sy * 0.25f, pz), new Vector3(sx, sy, sz),
+                    UnityEngine.Random.Range(0f, 360f), i % 4, (i % 3 == 0) ? _caveRockMat : _canyonRockMat, true);
+            }
+
+            Light sun = FindObjectOfType<Light>();
+            if (sun == null) sun = new GameObject("AlienSunLight").AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.intensity = 1.45f;
+            sun.color = new Color(1.0f, 0.88f, 0.72f);
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.75f;
+            sun.transform.rotation = Quaternion.Euler(34f, -40f, 0f);
+
+            var fillGo = new GameObject("SkyBounceFillLight");
+            var fill = fillGo.AddComponent<Light>();
+            fill.type = LightType.Directional;
+            fill.intensity = 0.45f;
+            fill.color = new Color(0.45f, 0.68f, 0.96f);
+            fill.shadows = LightShadows.None;
+            fillGo.transform.rotation = Quaternion.Euler(25f, 140f, 0f);
+
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.48f, 0.64f, 0.86f);
+            RenderSettings.ambientEquatorColor = new Color(0.76f, 0.58f, 0.44f);
+            RenderSettings.ambientGroundColor = new Color(0.42f, 0.28f, 0.20f);
+            RenderSettings.fog = true;
+            RenderSettings.fogColor = new Color(0.78f, 0.64f, 0.54f);
+            RenderSettings.fogDensity = 0.0030f;
+        }
+
+        private void BuildRefinedRoomsAndCaves()
+        {
+            // WING 0 (NORTH, +5m): Sloped Armored Fortress Armory Bunker
+            Vector3 w0 = IdhProceduralPbr.WingPositions[0];
+            var armory = new GameObject("Room_ArmoryBunker");
+            armory.transform.position = w0;
+            Material amberTrim = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(0.98f, 0.50f, 0.14f));
+            CreateSolidBlock(armory.transform, "Floor", new Vector3(0f, 0.1f, 0f), new Vector3(20f, 0.3f, 20f), Vector3.zero, _metalPadMat);
+            CreateSolidBlock(armory.transform, "BackArmorWall", new Vector3(0f, 4.1f, 9.6f), new Vector3(20f, 8.6f, 1.4f), new Vector3(-12f, 0f, 0f), _darkMetalMat);
+            CreateSolidBlock(armory.transform, "LeftArmorWall", new Vector3(-9.6f, 4.1f, 0f), new Vector3(1.4f, 8.6f, 20f), new Vector3(0f, 0f, -12f), _darkMetalMat);
+            CreateSolidBlock(armory.transform, "RightArmorWall", new Vector3(9.6f, 4.1f, 0f), new Vector3(1.4f, 8.6f, 20f), new Vector3(0f, 0f, 12f), _darkMetalMat);
+            CreateSolidBlock(armory.transform, "FrontLeft", new Vector3(-6.8f, 4.0f, -9.6f), new Vector3(6.8f, 8.4f, 1.4f), new Vector3(10f, 14f, 0f), _darkMetalMat);
+            CreateSolidBlock(armory.transform, "FrontRight", new Vector3(6.8f, 4.0f, -9.6f), new Vector3(6.8f, 8.4f, 1.4f), new Vector3(10f, -14f, 0f), _darkMetalMat);
+            CreateSolidBlock(armory.transform, "DoorArchTop", new Vector3(0f, 7.0f, -9.2f), new Vector3(8.5f, 2.2f, 2.2f), new Vector3(8f, 0f, 0f), _metalPadMat);
+            CreateSolidBlock(armory.transform, "RoofLeftSlope", new Vector3(-5.0f, 8.4f, 0f), new Vector3(11.5f, 0.9f, 20.5f), new Vector3(0f, 0f, 10f), _metalPadMat);
+            CreateSolidBlock(armory.transform, "RoofRightSlope", new Vector3(5.0f, 8.4f, 0f), new Vector3(11.5f, 0.9f, 20.5f), new Vector3(0f, 0f, -10f), _metalPadMat);
+            CreateSolidBlock(armory.transform, "EntryGlowL", new Vector3(-3.6f, 3.0f, -9.8f), new Vector3(0.25f, 5.2f, 0.25f), Vector3.zero, amberTrim);
+            CreateSolidBlock(armory.transform, "EntryGlowR", new Vector3(3.6f, 3.0f, -9.8f), new Vector3(0.25f, 5.2f, 0.25f), Vector3.zero, amberTrim);
+            IdhHighFidelityMeshes.CreateSculptedBoulder(w0 + new Vector3(-11.5f, 1.6f, -6f), new Vector3(3.8f, 3.2f, 4.2f), 25f, 0, _canyonRockMat, true);
+            IdhHighFidelityMeshes.CreateSculptedBoulder(w0 + new Vector3(11.5f, 1.6f, -6f), new Vector3(3.8f, 3.2f, 4.2f), 140f, 1, _canyonRockMat, true);
+            AddInteriorLight(armory.transform, new Vector3(0f, 6.5f, 0f), new Color(1f, 0.65f, 0.25f), 28f, 3.2f);
+            AddWingLandmarkBeam(w0 + new Vector3(0f, 26f, 9f), new Color(0.98f, 0.45f, 0.15f));
+            SpawnPerkPedestal(w0 + new Vector3(-4.5f, 0.25f, 2.5f), PerkKind.RapidPlasma, "RAPID PLASMA BARREL", "Twin Barrels + 2x RPM + 28-Mag", 150, false, new Color(0.98f, 0.45f, 0.15f), 0);
+            SpawnPerkPedestal(w0 + new Vector3(4.5f, 0.25f, 2.5f), PerkKind.ShockwaveRounds, "SHOCKWAVE AoE LAUNCHER", "Under-Barrel AoE Blast Rounds", 220, false, new Color(0.24f, 0.72f, 1.0f), 0);
+            SpawnPerkPedestal(w0 + new Vector3(-4.5f, 0.25f, 6.2f), PerkKind.AmmoSupply, "ARMORY AMMO CRATE", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), 0);
+            SpawnPerkPedestal(w0 + new Vector3(4.5f, 0.25f, 6.2f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Infinite Scaling: +40% Rifle & +30% Grenade DMG", 120, true, new Color(1.0f, 0.78f, 0.20f), 0);
+
+            // WING 1 (EAST, -2.8m): Organic Crystal Cavern
+            Vector3 w1 = IdhProceduralPbr.WingPositions[1];
+            var cavern = new GameObject("Cave_CrystalCavern");
+            cavern.transform.position = w1;
+            CreateSolidBlock(cavern.transform, "CaveFloor", new Vector3(0f, 0.05f, 0f), new Vector3(22f, 0.3f, 22f), Vector3.zero, _caveRockMat);
+            CreateSolidBlock(cavern.transform, "CaveBack", new Vector3(10.8f, 4.5f, 0f), new Vector3(2.8f, 10.5f, 23f), new Vector3(0f, 0f, 10f), _caveRockMat);
+            CreateSolidBlock(cavern.transform, "CaveNorthWall", new Vector3(0f, 4.5f, 10.8f), new Vector3(23f, 10.5f, 2.8f), new Vector3(-10f, 0f, 0f), _caveRockMat);
+            CreateSolidBlock(cavern.transform, "CaveSouthWall", new Vector3(0f, 4.5f, -10.8f), new Vector3(23f, 10.5f, 2.8f), new Vector3(10f, 0f, 0f), _caveRockMat);
+            CreateSolidBlock(cavern.transform, "CaveRoof", new Vector3(2f, 9.2f, 0f), new Vector3(22f, 2.4f, 24f), new Vector3(0f, 0f, -6f), _caveRockMat);
+            CreateSolidBlock(cavern.transform, "CaveArchTop", new Vector3(-9.8f, 7.6f, 0f), new Vector3(3.6f, 3.2f, 22f), new Vector3(0f, 0f, 12f), _caveRockMat);
+            IdhHighFidelityMeshes.CreateSculptedBoulder(w1 + new Vector3(-10.2f, 2.6f, -9.2f), new Vector3(3.6f, 4.8f, 3.6f), 40f, 2, _caveRockMat, true);
+            IdhHighFidelityMeshes.CreateSculptedBoulder(w1 + new Vector3(-10.2f, 2.6f, 9.2f), new Vector3(3.6f, 4.8f, 3.6f), 195f, 3, _caveRockMat, true);
+            Material cavCrystalMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(0.15f, 0.92f, 1f));
+            for (int c = 0; c < 7; c++)
+            {
+                float ca = (c / 7f) * Mathf.PI * 2f;
+                var stal = new GameObject("CaveCrystalStalactite_" + c);
+                stal.transform.SetParent(cavern.transform, false);
+                stal.transform.localPosition = new Vector3(Mathf.Cos(ca) * 7.2f, 7.3f, Mathf.Sin(ca) * 7.2f);
+                stal.transform.localScale = new Vector3(0.85f, 2.1f, 0.85f);
+                stal.transform.localRotation = Quaternion.Euler(UnityEngine.Random.Range(-12f, 12f), c * 50f, 180f);
+                stal.AddComponent<MeshFilter>().sharedMesh = IdhHighFidelityMeshes.GetFacetedCrystalMesh();
+                stal.AddComponent<MeshRenderer>().sharedMaterial = cavCrystalMat;
+            }
+            AddInteriorLight(cavern.transform, new Vector3(0f, 6.2f, 0f), new Color(0.15f, 0.92f, 1f), 30f, 3.8f);
+            AddWingLandmarkBeam(w1 + new Vector3(10f, 28f, 0f), new Color(0.15f, 0.88f, 0.98f));
+            SpawnPerkPedestal(w1 + new Vector3(2.5f, 0.25f, -4.2f), PerkKind.TurboJetpack, "TURBO JETPACK CORE", "High Lift + Fast Grapple", 150, false, new Color(0.15f, 0.92f, 1f), 1);
+            SpawnPerkPedestal(w1 + new Vector3(2.5f, 0.25f, 4.2f), PerkKind.SpeedBoosters, "KINETIC SPEED BOOSTERS", "+35% Speed + Fast Dash", 140, false, new Color(1f, 0.85f, 0.2f), 1);
+
+            // WING 2 (WEST, +4m): Roof-Sealed 2-Story Aeon Citadel
+            Vector3 w2 = IdhProceduralPbr.WingPositions[2];
+            var citadel = new GameObject("Room_AeonCitadel");
+            citadel.transform.position = w2;
+            Material emeraldTrim = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(0.22f, 0.95f, 0.58f));
+            CreateSolidBlock(citadel.transform, "Floor", new Vector3(0f, 0.1f, 0f), new Vector3(22f, 0.3f, 22f), Vector3.zero, _hubVaultMat);
+            CreateSolidBlock(citadel.transform, "BackWall", new Vector3(-10.8f, 5.2f, 0f), new Vector3(1.2f, 10.6f, 22.5f), new Vector3(0f, 0f, -8f), _darkMetalMat);
+            CreateSolidBlock(citadel.transform, "NorthWall", new Vector3(0f, 5.2f, 10.8f), new Vector3(22.5f, 10.6f, 1.2f), new Vector3(-8f, 0f, 0f), _darkMetalMat);
+            CreateSolidBlock(citadel.transform, "SouthWall", new Vector3(0f, 5.2f, -10.8f), new Vector3(22.5f, 10.6f, 1.2f), new Vector3(8f, 0f, 0f), _darkMetalMat);
+            CreateSolidBlock(citadel.transform, "CitadelRoofCenter", new Vector3(0f, 10.3f, 0f), new Vector3(23.5f, 1.0f, 23.5f), Vector3.zero, _metalPadMat);
+            CreateSolidBlock(citadel.transform, "CitadelRoofBevelN", new Vector3(0f, 9.6f, 9.5f), new Vector3(23.2f, 1.0f, 5.0f), new Vector3(22f, 0f, 0f), _darkMetalMat);
+            CreateSolidBlock(citadel.transform, "CitadelRoofBevelS", new Vector3(0f, 9.6f, -9.5f), new Vector3(23.2f, 1.0f, 5.0f), new Vector3(-22f, 0f, 0f), _darkMetalMat);
+            CreateSolidBlock(citadel.transform, "CitadelDoorHeader", new Vector3(10.5f, 9.5f, 0f), new Vector3(1.8f, 2.2f, 22.5f), Vector3.zero, _metalPadMat);
+            CreateSolidBlock(citadel.transform, "CitadelTrimN", new Vector3(10.6f, 4.6f, 10.2f), new Vector3(0.4f, 9.2f, 0.4f), Vector3.zero, emeraldTrim);
+            CreateSolidBlock(citadel.transform, "CitadelTrimS", new Vector3(10.6f, 4.6f, -10.2f), new Vector3(0.4f, 9.2f, 0.4f), Vector3.zero, emeraldTrim);
+            CreateSolidBlock(citadel.transform, "UpperBalcony", new Vector3(-5.5f, 5.2f, 0f), new Vector3(10f, 0.5f, 20f), Vector3.zero, _metalPadMat);
+            CreateSolidBlock(citadel.transform, "BalconyRamp", new Vector3(3.5f, 2.72f, 7.5f), new Vector3(9.6f, 0.4f, 3.8f), new Vector3(0f, 0f, -31.7f), _metalPadMat);
+            AddInteriorLight(citadel.transform, new Vector3(0f, 8.2f, 0f), new Color(0.25f, 0.95f, 0.60f), 30f, 3.4f);
+            AddWingLandmarkBeam(w2 + new Vector3(-10f, 26f, 0f), new Color(0.25f, 0.92f, 0.55f));
+            CreateWingUnlockGate(2, WingFullNames[2], 120, w2 + new Vector3(10.5f, 4.8f, 0f), new Vector3(0.7f, 9.8f, 21.8f));
+            var citDome = CreateSanctuaryDomeVisual(w2, 10.5f, out Renderer citDomeRend);
+            citDome.SetActive(false);
+            _safeHouses.Add(new SafeHouseZone
+            {
+                Name = WingFullNames[2], Center = w2, Radius = 10.5f, HasBank = true, RequiredWingIndex = 2, AlwaysOn = true,
+                DomeVisual = citDome, DomeRenderer = citDomeRend
+            });
+            SpawnPerkPedestal(w2 + new Vector3(-3.0f, 0.25f, -4.5f), PerkKind.ShieldMatrix, "REINFORCED SHIELD MATRIX", "1.5x Max Shield + Fast Regen", 180, false, new Color(0.25f, 0.92f, 0.55f), 2);
+            SpawnPerkPedestal(w2 + new Vector3(-3.0f, 0.25f, 4.5f), PerkKind.MedGel, "CITADEL MED-GEL", "+65% Hull HP", 80, true, new Color(0.2f, 1f, 0.5f), 2);
+            SpawnPerkPedestal(w2 + new Vector3(-7.0f, 0.25f, -3.5f), PerkKind.AmmoSupply, "CITADEL AMMO DEPOT", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), 2);
+            SpawnPerkPedestal(w2 + new Vector3(-7.0f, 0.25f, 3.5f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Infinite Scaling: +40% Rifle & +30% Grenade DMG", 120, true, new Color(1.0f, 0.78f, 0.20f), 2);
+
+            // WING 3 (SOUTH, -3m): Carved Basalt Sunken Sanctum Vault
+            Vector3 w3 = IdhProceduralPbr.WingPositions[3];
+            var sanctum = new GameObject("Room_SunkenSanctum");
+            sanctum.transform.position = w3;
+            CreateSolidBlock(sanctum.transform, "VaultFloor", new Vector3(0f, 0.1f, 0f), new Vector3(22f, 0.3f, 22f), Vector3.zero, _hubVaultMat);
+            CreateSolidBlock(sanctum.transform, "BackCliff", new Vector3(0f, 5.2f, -10.8f), new Vector3(23f, 10.8f, 2.2f), new Vector3(10f, 0f, 0f), _caveRockMat);
+            CreateSolidBlock(sanctum.transform, "WestCliff", new Vector3(-10.8f, 5.2f, 0f), new Vector3(2.2f, 10.8f, 23f), new Vector3(0f, 0f, -10f), _caveRockMat);
+            CreateSolidBlock(sanctum.transform, "EastCliff", new Vector3(10.8f, 5.2f, 0f), new Vector3(2.2f, 10.8f, 23f), new Vector3(0f, 0f, 10f), _caveRockMat);
+            CreateSolidBlock(sanctum.transform, "VaultRoof", new Vector3(0f, 10.0f, 0f), new Vector3(24f, 1.4f, 24f), Vector3.zero, _caveRockMat);
+            CreateSolidBlock(sanctum.transform, "SanctumArch", new Vector3(0f, 9.4f, 10.5f), new Vector3(23f, 2.2f, 1.8f), Vector3.zero, _darkMetalMat);
+            IdhHighFidelityMeshes.CreateSculptedBoulder(w3 + new Vector3(-10.5f, 2.8f, 10.2f), new Vector3(3.4f, 4.6f, 3.4f), 65f, 0, _caveRockMat, true);
+            IdhHighFidelityMeshes.CreateSculptedBoulder(w3 + new Vector3(10.5f, 2.8f, 10.2f), new Vector3(3.4f, 4.6f, 3.4f), 220f, 2, _caveRockMat, true);
+            Material sPillarMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(0.85f, 0.30f, 1f));
+            foreach (Vector3 pp in new[] { new Vector3(-6, 4.8f, -5), new Vector3(6, 4.8f, -5), new Vector3(-6, 4.8f, 5), new Vector3(6, 4.8f, 5) })
+            {
+                CreateSolidBlock(sanctum.transform, "PillarCore", pp, new Vector3(1.1f, 9.4f, 1.1f), new Vector3(0f, 45f, 0f), _darkMetalMat);
+                CreateSolidBlock(sanctum.transform, "PillarGlow", pp, new Vector3(1.3f, 6.2f, 0.25f), new Vector3(0f, 45f, 0f), sPillarMat);
+            }
+            AddInteriorLight(sanctum.transform, new Vector3(0f, 7.6f, 0f), new Color(0.88f, 0.30f, 1f), 30f, 4.0f);
+            AddWingLandmarkBeam(w3 + new Vector3(0f, 28f, -10f), new Color(0.85f, 0.30f, 1f));
+            CreateWingUnlockGate(3, WingFullNames[3], 240, w3 + new Vector3(0f, 4.8f, 10.5f), new Vector3(21.8f, 9.8f, 0.7f));
+            var sncDome = CreateSanctuaryDomeVisual(w3, 10.5f, out Renderer sncDomeRend);
+            sncDome.SetActive(false);
+            _safeHouses.Add(new SafeHouseZone
+            {
+                Name = WingFullNames[3], Center = w3, Radius = 10.5f, HasBank = true, RequiredWingIndex = 3, AlwaysOn = true,
+                DomeVisual = sncDome, DomeRenderer = sncDomeRend
+            });
+            SpawnPerkPedestal(w3 + new Vector3(0f, 0.25f, -2.0f), PerkKind.ApexDamageRelic, "APEX OVERCLOCK RELIC", "Gold Overclock Fins + 2x Damage", 280, false, new Color(1f, 0.65f, 0.16f), 3);
+        }
+
+        private void CreateWingUnlockGate(int wingIndex, string wingName, int cost, Vector3 pos, Vector3 scale)
+        {
+            var gateGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            gateGo.name = "WingGate_" + wingName;
+            gateGo.transform.position = pos;
+            gateGo.transform.localScale = scale;
+            gateGo.GetComponent<Renderer>().sharedMaterial = _lockedGateMat;
+            var gateComp = gateGo.AddComponent<IdhWingGate>();
+            gateComp.WingIndex = wingIndex;
+            gateComp.WingName = wingName;
+            gateComp.UnlockCost = cost;
+            gateComp.BarrierVisual = gateGo;
+            _wingGates.Add(gateComp);
+        }
+
+        private void AddInteriorLight(Transform parent, Vector3 localPos, Color color, float range, float intensity)
+        {
+            var lgo = new GameObject("InteriorLight");
+            lgo.transform.SetParent(parent, false);
+            lgo.transform.localPosition = localPos;
+            var l = lgo.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = color;
+            l.range = range;
+            l.intensity = intensity;
+        }
+
+        private void AddWingLandmarkBeam(Vector3 pos, Color color)
+        {
+            var pylon = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            DestroyImmediate(pylon.GetComponent<Collider>());
+            pylon.transform.position = pos;
+            pylon.transform.localScale = new Vector3(0.40f, 22f, 0.40f);
+            SetMaterialColor(pylon, color, true);
+        }
+
+        private void SpawnPerkPedestal(Vector3 pos, PerkKind perk, string title, string desc, int cost, bool repeatable, Color color, int wingIndex)
+        {
+            var root = new GameObject("PerkPedestal_" + perk);
+            root.transform.position = pos;
+            var visual = IdhHighFidelityMeshes.CreatePerkPedestalVisual(perk, color, _metalPadMat, _darkMetalMat, out GameObject holo);
+            visual.transform.SetParent(root.transform, false);
+
+            var ped = root.AddComponent<IdhPerkPedestal>();
+            ped.Perk = perk;
+            ped.Title = title;
+            ped.Description = desc;
+            ped.Cost = cost;
+            ped.Repeatable = repeatable;
+            ped.HoloVisual = holo;
+            ped.WingIndex = wingIndex;
+            _pedestals.Add(ped);
+        }
+
+        private GameObject CreateSanctuaryDomeVisual(Vector3 center, float radius, out Renderer domeRenderer)
+        {
+            var dome = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            DestroyImmediate(dome.GetComponent<Collider>());
+            dome.name = "SafeHouseSanctuaryDome";
+            dome.transform.position = center;
+            dome.transform.localScale = Vector3.one * (radius * 2f);
+            var mr = dome.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = _sanctuaryDomeMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            domeRenderer = mr;
+            return dome;
+        }
+
+        private static bool TooCloseToAnyWing(float x, float z)
+        {
+            for (int w = 0; w < IdhProceduralPbr.WingPositions.Length; w++)
+            {
+                float dx = x - IdhProceduralPbr.WingPositions[w].x;
+                float dz = z - IdhProceduralPbr.WingPositions[w].z;
+                if (dx * dx + dz * dz < 23f * 23f) return true;
+            }
+            return false;
+        }
+
+        private void BuildFirstPersonRig()
+        {
+            var rig = new GameObject("PlayerFPS");
+            rig.transform.position = new Vector3(0f, 1.5f, -4f);
+            _playerRoot = rig.transform;
+
+            _cc = rig.AddComponent<CharacterController>();
+            _cc.height = 1.8f;
+            _cc.radius = 0.45f;
+            _cc.center = Vector3.zero;
+            _cc.stepOffset = 0.70f;
+            _cc.slopeLimit = 55f;
+
+            Camera cam = Camera.main;
+            if (cam == null)
+            {
+                var camGo = new GameObject("Main Camera");
+                camGo.tag = "MainCamera";
+                cam = camGo.AddComponent<Camera>();
+            }
+            cam.transform.SetParent(_playerRoot, false);
+            cam.transform.localPosition = new Vector3(0f, 0.72f, 0f);
+            cam.fieldOfView = _baseFov;
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = 650f;
+            _fpsCamera = cam;
+
+            _gunHipPos = new Vector3(0.26f, -0.24f, 0.46f);
+            _gunAdsPos = new Vector3(0.00f, -IdhSciFiRifleRig.SightCenterLocalY, 0.30f);
+
+            _rifle = IdhSciFiRifleRig.Build(cam.transform, _metalPadMat, _darkMetalMat);
+            _rifle.transform.localPosition = _gunHipPos;
+        }
+
+        // ==================== ENEMIES, GROUND BOSS & IMPACT BOMBS ====================
+
+        private void SpawnEnemyUnit(EnemyKind kind, Vector3 anchor, SwarmPersonality personality)
+        {
+            // Multiple simultaneous bosses allowed on high waves!
+            Color accent = personality == SwarmPersonality.BlinkyPursuer ? new Color(0.98f, 0.22f, 0.22f)
+                : (personality == SwarmPersonality.PinkyAmbusher ? new Color(0.98f, 0.36f, 0.84f)
+                : (personality == SwarmPersonality.InkyFlanker ? new Color(0.14f, 0.88f, 0.98f)
+                : new Color(0.98f, 0.68f, 0.16f)));
+            if (kind == EnemyKind.SectorBoss) accent = new Color(1.0f, 0.16f, 0.42f);
+            if (kind == EnemyKind.GroundBossColossus) accent = new Color(1.0f, 0.42f, 0.10f);
+            if (kind == EnemyKind.GroundJuggernaut) accent = new Color(1.0f, 0.54f, 0.12f);
+
+            float waveHpMult = 1f + (_waveNumber - 1) * 0.25f;
+            float hitRadius;
+            float hitCenterY;
+            int baseHp;
+
+            switch (kind)
+            {
+                case EnemyKind.GroundScout: hitRadius = 1.15f; hitCenterY = 0.95f; baseHp = Mathf.RoundToInt(3 * waveHpMult); break;
+                case EnemyKind.GroundRobot: hitRadius = 1.45f; hitCenterY = 1.35f; baseHp = Mathf.RoundToInt(5 * waveHpMult); break;
+                case EnemyKind.GroundJuggernaut: hitRadius = 1.90f; hitCenterY = 1.85f; baseHp = Mathf.RoundToInt(10 * waveHpMult); break;
+                case EnemyKind.MiniBossGunship: hitRadius = 2.4f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(12 * waveHpMult); break;
+                case EnemyKind.SectorBoss: hitRadius = 4.2f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(28 * waveHpMult); break;
+                case EnemyKind.GroundBossColossus: hitRadius = 4.0f; hitCenterY = 4.0f; baseHp = Mathf.RoundToInt(34 * waveHpMult); break;
+                default: hitRadius = 1.35f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(3 * waveHpMult); break;
+            }
+
+            var go = IdhHighFidelityMeshes.BuildHighFidelityEnemy(kind, accent, _metalPadMat, _darkMetalMat, out Transform partA, out Transform partB);
+            go.name = "Enemy_" + kind + "_" + personality;
+
+            var col = go.AddComponent<SphereCollider>();
+            col.radius = hitRadius;
+            col.center = new Vector3(0f, hitCenterY, 0f);
+
+            var unit = go.AddComponent<IdhEnemyUnit>();
+            unit.Kind = kind;
+            unit.Personality = personality;
+            unit.BossMode = BossAttackMode.HunterSniper;
+            unit.AnchorPos = anchor;
+            unit.AnimPartA = partA;
+            unit.AnimPartB = partB;
+            unit.FlankSign = UnityEngine.Random.value > 0.5f ? 1f : -1f;
+            unit.OrbitRadius = anchor == Vector3.zero ? UnityEngine.Random.Range(24f, 40f) : UnityEngine.Random.Range(14f, 20f);
+            unit.OrbitSpeed = UnityEngine.Random.Range(0.45f, 0.85f) * unit.FlankSign;
+            unit.Phase = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            unit.HoverHeight = kind == EnemyKind.SectorBoss ? 15f : (kind == EnemyKind.MiniBossGunship ? 11f : UnityEngine.Random.Range(8f, 14f));
+            unit.MaxHp = baseHp;
+            unit.Hp = baseHp;
+            unit.NextFireTime = Time.time + UnityEngine.Random.Range(1.6f, 3.2f);
+            unit.NextTeleportTime = Time.time + 5f;
+            unit.NextVocalTime = Time.time + UnityEngine.Random.Range(3f, 9f);
+
+            if (kind == EnemyKind.SectorBoss)
+            {
+                var sightGo = new GameObject("BossLaserSight");
+                sightGo.transform.SetParent(go.transform, false);
+                var lr = sightGo.AddComponent<LineRenderer>();
+                lr.positionCount = 2;
+                lr.startWidth = 0.14f;
+                lr.endWidth = 0.06f;
+                lr.material = new Material(Shader.Find("Sprites/Default"));
+                lr.startColor = new Color(1f, 0.15f, 0.25f, 0.85f);
+                lr.endColor = new Color(1f, 0.5f, 0.15f, 0.85f);
+                lr.enabled = false;
+                unit.SniperSightLine = lr;
+            }
+
+            Vector3 spawnPos = new Vector3(anchor.x + Mathf.Cos(unit.Phase) * unit.OrbitRadius, 0f, anchor.z + Mathf.Sin(unit.Phase) * unit.OrbitRadius);
+            spawnPos = EnforceSafeHouseRepulsion(spawnPos);
+            spawnPos.y = unit.IsGroundUnit()
+                ? IdhProceduralPbr.SampleTerrainHeight(spawnPos.x, spawnPos.z, _sectorPositions)
+                : unit.HoverHeight;
+            go.transform.position = spawnPos;
+
+            foreach (var r in go.GetComponentsInChildren<Renderer>())
+            {
+                unit.Renderers.Add(r);
+                unit.OriginalColors.Add(r.material.color);
+            }
+            _enemies.Add(unit);
+        }
+
+        private IdhEnemyUnit GetActiveBoss(out int totalBosses)
+        {
+            totalBosses = 0;
+            IdhEnemyUnit closest = null;
+            float bestDist = float.MaxValue;
+            foreach (var e in _enemies)
+            {
+                if (e != null && e.IsBoss())
+                {
+                    totalBosses++;
+                    float d = _playerRoot != null ? Vector3.Distance(_playerRoot.position, e.transform.position) : 0f;
+                    if (d < bestDist) { bestDist = d; closest = e; }
+                }
+            }
+            return closest;
+        }
+
+        private void SpawnAmmoDrop(Vector3 worldPos, int amount)
+        {
+            float groundY = IdhProceduralPbr.SampleTerrainHeight(worldPos.x, worldPos.z, _sectorPositions) + 0.65f;
+            Vector3 dropPos = new Vector3(worldPos.x, groundY, worldPos.z);
+
+            var root = new GameObject("AmmoDropCell");
+            root.transform.position = dropPos;
+
+            Material glow = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(0.18f, 0.92f, 1.0f));
+            var body = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            DestroyImmediate(body.GetComponent<Collider>());
+            body.transform.SetParent(root.transform, false);
+            body.transform.localScale = new Vector3(0.58f, 0.42f, 0.36f);
+            body.GetComponent<Renderer>().sharedMaterial = _darkMetalMat;
+
+            var band = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            DestroyImmediate(band.GetComponent<Collider>());
+            band.transform.SetParent(root.transform, false);
+            band.transform.localScale = new Vector3(0.62f, 0.14f, 0.40f);
+            band.GetComponent<Renderer>().sharedMaterial = glow;
+
+            _ammoDrops.Add(new AmmoDropPickup
+            {
+                Go = root,
+                Position = dropPos,
+                Amount = amount,
+                ExpireAt = Time.time + 45f
+            });
+        }
+
+        private void UpdateAmmoDrops()
+        {
+            float t = Time.time;
+            for (int i = _ammoDrops.Count - 1; i >= 0; i--)
+            {
+                var d = _ammoDrops[i];
+                if (d.Go == null || t >= d.ExpireAt)
+                {
+                    if (d.Go != null) Destroy(d.Go);
+                    _ammoDrops.RemoveAt(i);
+                    continue;
+                }
+
+                d.Go.transform.Rotate(Vector3.up, 110f * Time.deltaTime, Space.World);
+                d.Go.transform.position = d.Position + Vector3.up * (Mathf.Sin(t * 3.5f + i) * 0.16f);
+
+                float dist = Vector3.Distance(_playerRoot.position, d.Position);
+                if (dist < 3.4f && _reserveAmmo < MaxReserveAmmo())
+                {
+                    int added = Mathf.Min(d.Amount, MaxReserveAmmo() - _reserveAmmo);
+                    _reserveAmmo += added;
+                    _fx.PlayPowerup();
+                    _fx.SpawnShatterBurst(d.Position, new Color(0.18f, 0.92f, 1.0f), 6);
+                    PushFeed("+" + added + " AMMO");
+                    Destroy(d.Go);
+                    _ammoDrops.RemoveAt(i);
+                }
+            }
+        }
+
+        private void UpdateEnemiesAndProjectiles()
+        {
+            float t = Time.time;
+            float dt = Time.deltaTime;
+            bool playerSafe = IsPlayerInSafeHouse();
+
+            _passiveShardTimer += dt;
+            if (_passiveShardTimer >= 3f)
+            {
+                _passiveShardTimer = 0f;
+                _carriedShards += Mathf.Max(0, SectorCount - _activeEncounters.Count);
+            }
+
+            for (int i = _enemies.Count - 1; i >= 0; i--)
+            {
+                var u = _enemies[i];
+                if (u == null) { _enemies.RemoveAt(i); continue; }
+
+                // Periodic mechanical / vocal audio presence so enemies sound alive!
+                if (t >= u.NextVocalTime)
+                {
+                    u.NextVocalTime = t + UnityEngine.Random.Range(u.IsBoss() ? 6.5f : 8.5f, 15.0f);
+                    if (Vector3.Distance(u.transform.position, _playerRoot.position) < 62f)
+                        _fx.PlayEnemyVocalAt(u.transform.position, u.IsBoss());
+                }
+
+                if (u.Kind == EnemyKind.SectorBoss)
+                {
+                    UpdateAerialBossBehavior(u, t, playerSafe);
+                    if (u.AnimPartA != null) u.AnimPartA.Rotate(Vector3.up, (50f + u.BossPhase * 35f) * dt, Space.Self);
+                }
+                else if (u.Kind == EnemyKind.GroundBossColossus)
+                {
+                    UpdateGroundBossBehavior(u, t, playerSafe);
+                }
+                else
+                {
+                    Vector3 goalXZ = IdhEnemyBehavior.ComputeSwarmGoal(u, _playerRoot.position, _velocity, _sectorPositions);
+                    float baseSpd = u.Kind == EnemyKind.GroundScout ? 10.2f
+                        : (u.Kind == EnemyKind.GroundJuggernaut ? 4.4f
+                        : (u.Kind == EnemyKind.GroundRobot ? 6.5f
+                        : (u.Kind == EnemyKind.MiniBossGunship ? 9.5f : 11.5f)));
+                    float speed = baseSpd * (1f + (_waveNumber - 1) * 0.08f);
+
+                    Vector3 cur = u.transform.position;
+                    float targetY = u.IsGroundUnit()
+                        ? IdhProceduralPbr.SampleTerrainHeight(goalXZ.x, goalXZ.z, _sectorPositions)
+                        : u.HoverHeight + Mathf.Sin(t * 2.5f + u.Phase) * 1.8f;
+
+                    Vector3 desired = new Vector3(goalXZ.x, targetY, goalXZ.z);
+                    Vector3 delta = desired - cur;
+                    Vector3 nextPos = delta.magnitude > 0.5f
+                        ? cur + delta.normalized * Mathf.Min(delta.magnitude, speed * dt)
+                        : cur;
+
+                    nextPos = EnforceSafeHouseRepulsion(nextPos);
+                    if (u.IsGroundUnit())
+                    {
+                        nextPos.y = IdhProceduralPbr.SampleTerrainHeight(nextPos.x, nextPos.z, _sectorPositions);
+                        float strideFreq = u.Kind == EnemyKind.GroundScout ? 14f : (u.Kind == EnemyKind.GroundJuggernaut ? 5.5f : 8.5f);
+                        float walkCycle = Mathf.Sin(t * strideFreq + u.Phase) * (u.Kind == EnemyKind.GroundScout ? 18f : 24f);
+                        if (u.AnimPartA != null) u.AnimPartA.localRotation = Quaternion.Euler(walkCycle, 0f, 0f);
+                        if (u.AnimPartB != null) u.AnimPartB.localRotation = Quaternion.Euler(-walkCycle, 0f, 0f);
+                    }
+                    else if (u.Kind == EnemyKind.MiniBossGunship && u.AnimPartA != null)
+                    {
+                        u.AnimPartA.Rotate(Vector3.up, 220f * dt, Space.Self);
+                    }
+
+                    u.transform.position = nextPos;
+
+                    Vector3 look = _playerRoot.position - u.transform.position;
+                    if (u.IsGroundUnit()) look.y = 0f;
+                    if (look.sqrMagnitude > 0.01f)
+                        u.transform.rotation = Quaternion.Slerp(u.transform.rotation, Quaternion.LookRotation(look.normalized), 7f * dt);
+
+                    float dist = Vector3.Distance(u.transform.position, _playerRoot.position);
+                    if (!playerSafe && dist < 56f && t >= u.NextFireTime)
+                    {
+                        float baseCd = u.Kind == EnemyKind.GroundScout ? 1.85f
+                            : (u.Kind == EnemyKind.MiniBossGunship ? 2.2f
+                            : (u.Kind == EnemyKind.GroundJuggernaut ? 2.9f : 2.6f));
+                        u.NextFireTime = t + Mathf.Max(0.8f, baseCd / (1f + (_waveNumber - 1) * 0.08f)) + UnityEngine.Random.Range(0f, 0.5f);
+                        FireSwarmAttack(u);
+                    }
+                }
+
+                if (u.IsBoss())
+                    u.transform.position = EnforceSafeHouseRepulsion(u.transform.position);
+
+                if (t < u.InvulnerableUntil)
+                {
+                    foreach (var r in u.Renderers) if (r != null) r.material.color = new Color(1f, 0.85f, 0.2f);
+                }
+                else if (u.FlashUntil > 0f && t >= u.FlashUntil)
+                {
+                    u.FlashUntil = 0f;
+                    for (int rIdx = 0; rIdx < u.Renderers.Count; rIdx++)
+                        if (u.Renderers[rIdx] != null) u.Renderers[rIdx].material.color = u.OriginalColors[rIdx];
+                }
+            }
+
+            // Advance enemy plasma bolts & impact-exploding carpet bombs / mortar shells!
+            for (int i = _enemyProjectiles.Count - 1; i >= 0; i--)
+            {
+                var p = _enemyProjectiles[i];
+                if (t >= p.ExpireAt || p.Go == null)
+                {
+                    if (p.Go != null) Destroy(p.Go);
+                    _enemyProjectiles.RemoveAt(i);
+                    continue;
+                }
+
+                Vector3 prevPos = p.Go.transform.position;
+                if (p.IsImpactBomb)
+                {
+                    p.Velocity += Vector3.down * 18.5f * dt;
+                    if (p.Velocity.sqrMagnitude > 0.2f)
+                        p.Go.transform.rotation = Quaternion.LookRotation(p.Velocity.normalized) * Quaternion.Euler(-90f, 0f, 0f);
+                    if (t >= p.NextTrailSparkAt)
+                    {
+                        p.NextTrailSparkAt = t + 0.07f;
+                        _fx.SpawnShatterBurst(prevPos, new Color(1f, 0.45f, 0.12f), 2);
+                    }
+                }
+
+                Vector3 nextPos = prevPos + p.Velocity * dt;
+
+                if (IsPointInsideAnySafeHouse(nextPos))
+                {
+                    _fx.SpawnShatterBurst(nextPos, new Color(0.18f, 0.92f, 1f), 6);
+                    Destroy(p.Go);
+                    _enemyProjectiles.RemoveAt(i);
+                    continue;
+                }
+
+                bool impacted = false;
+                Vector3 impactPt = nextPos;
+
+                if (p.IsImpactBomb)
+                {
+                    float floorY = IdhProceduralPbr.SampleTerrainHeight(nextPos.x, nextPos.z, _sectorPositions) + 0.35f;
+                    if (nextPos.y <= floorY)
+                    {
+                        impacted = true;
+                        impactPt = new Vector3(nextPos.x, floorY, nextPos.z);
+                    }
+                }
+
+                if (!impacted && Physics.Linecast(prevPos, nextPos, out RaycastHit coverHit))
+                {
+                    if (coverHit.collider.GetComponentInParent<IdhEnemyUnit>() == null)
+                    {
+                        impacted = true;
+                        impactPt = coverHit.point;
+                    }
+                }
+
+                float playerDist = Vector3.Distance(nextPos, _playerRoot.position + Vector3.up * 0.35f);
+                if (!impacted && playerDist < 1.35f)
+                {
+                    impacted = true;
+                    impactPt = nextPos;
+                }
+
+                if (impacted)
+                {
+                    if (p.IsImpactBomb)
+                    {
+                        // FULL MULTI-LAYER EXPLOSION ON IMPACT + REAL AoE BLAST DAMAGE TO PLAYER!
+                        _fx.SpawnRealExplosion(impactPt, new Color(1.0f, 0.44f, 0.10f), p.BlastRadius, true);
+                        float dToPlayer = Vector3.Distance(impactPt, _playerRoot.position);
+                        if (dToPlayer <= p.BlastRadius && !IsPlayerInSafeHouse())
+                        {
+                            float falloff = Mathf.Lerp(1.0f, 0.35f, dToPlayer / p.BlastRadius);
+                            DamagePlayer(Mathf.RoundToInt(p.Damage * falloff));
+                            Vector3 push = (_playerRoot.position - impactPt).normalized;
+                            _velocity += (push * 11f + Vector3.up * 6f);
+                        }
+                        if (dToPlayer < 26f) _cameraShake = Mathf.Max(_cameraShake, 0.42f);
+                    }
+                    else
+                    {
+                        if (playerDist < 1.5f) DamagePlayer(p.Damage);
+                        _fx.SpawnShatterBurst(impactPt, new Color(1f, 0.35f, 0.12f), 5);
+                    }
+                    Destroy(p.Go);
+                    _enemyProjectiles.RemoveAt(i);
+                    continue;
+                }
+
+                p.Go.transform.position = nextPos;
+            }
+        }
+
+        private void UpdateGroundBossBehavior(IdhEnemyUnit boss, float t, bool playerSafe)
+        {
+            Vector3 toPlayer = _playerRoot.position - boss.transform.position;
+            Vector3 flatToPlayer = new Vector3(toPlayer.x, 0f, toPlayer.z);
+            float dist = flatToPlayer.magnitude;
+
+            if (flatToPlayer.sqrMagnitude > 0.01f)
+                boss.transform.rotation = Quaternion.Slerp(boss.transform.rotation, Quaternion.LookRotation(flatToPlayer.normalized), 3.5f * Time.deltaTime);
+
+            float moveSpeed = boss.BossPhase == 2 ? 7.8f : (boss.BossPhase == 3 ? 6.5f : 4.8f);
+            float desiredDist = boss.BossPhase == 2 ? 12f : 24f;
+            Vector3 cur = boss.transform.position;
+            if (dist > desiredDist)
+            {
+                Vector3 next = cur + flatToPlayer.normalized * (moveSpeed * Time.deltaTime);
+                next = EnforceSafeHouseRepulsion(next);
+                next.y = IdhProceduralPbr.SampleTerrainHeight(next.x, next.z, _sectorPositions);
+                boss.transform.position = next;
+
+                // Heavy stomping titan leg animation
+                float cycle = Mathf.Sin(t * 4.5f) * 14f;
+                if (boss.AnimPartA != null) boss.AnimPartA.localRotation = Quaternion.Euler(cycle, 0f, 0f);
+                if (boss.AnimPartB != null) boss.AnimPartB.localRotation = Quaternion.Euler(-cycle, 0f, 0f);
+            }
+
+            if (playerSafe || t < boss.NextFireTime) return;
+
+            if (boss.BossPhase == 1)
+            {
+                // Phase 1: Lob 2 Arced Explosive Mortar Shells that explode on ground impact!
+                boss.NextFireTime = t + 2.8f;
+                _fx.PlayEnemyFireAt(boss.transform.position, true);
+                Vector3 mortarMuzzle = boss.transform.position + Vector3.up * 8.2f;
+                for (int m = 0; m < 2; m++)
+                {
+                    Vector3 target = _playerRoot.position + new Vector3(UnityEngine.Random.Range(-5f, 5f), 0f, UnityEngine.Random.Range(-5f, 5f));
+                    Vector3 vel = ComputeBallisticVelocity(mortarMuzzle, target, 1.45f, 18.5f);
+                    SpawnDropBomb(mortarMuzzle, vel, 26, 8.0f);
+                }
+            }
+            else if (boss.BossPhase == 2)
+            {
+                // Phase 2: Seismic Ground Shockwave Stomp + Twin Plasma Cannon Salvo!
+                boss.NextFireTime = t + 2.5f;
+                _fx.PlayEnemyFireAt(boss.transform.position, true);
+                _fx.SpawnShockwave(boss.transform.position, new Color(1f, 0.45f, 0.12f), 22f);
+                if (dist < 20f)
+                {
+                    DamagePlayer(18);
+                    _cameraShake = Mathf.Max(_cameraShake, 0.50f);
+                }
+                Vector3 aim = (_playerRoot.position + Vector3.up * 0.4f - (boss.transform.position + Vector3.up * 4.4f)).normalized;
+                SpawnBolt(boss.transform.position + Vector3.up * 4.4f + boss.transform.right * 2.5f, aim * 26f, 16, new Color(1f, 0.35f, 0.12f), 0.72f);
+                SpawnBolt(boss.transform.position + Vector3.up * 4.4f - boss.transform.right * 2.5f, aim * 26f, 16, new Color(1f, 0.35f, 0.12f), 0.72f);
+            }
+            else
+            {
+                // Phase 3: Overdrive Siege — 3 Cluster Mortars + Dual Gatling Salvo!
+                boss.NextFireTime = t + 2.2f;
+                _fx.PlayEnemyFireAt(boss.transform.position, true);
+                Vector3 mortarMuzzle = boss.transform.position + Vector3.up * 8.2f;
+                for (int m = 0; m < 3; m++)
+                {
+                    Vector3 target = _playerRoot.position + new Vector3(UnityEngine.Random.Range(-8f, 8f), 0f, UnityEngine.Random.Range(-8f, 8f));
+                    SpawnDropBomb(mortarMuzzle, ComputeBallisticVelocity(mortarMuzzle, target, 1.35f, 18.5f), 24, 7.5f);
+                }
+                Vector3 aim = (_playerRoot.position + Vector3.up * 0.4f - (boss.transform.position + Vector3.up * 4.4f)).normalized;
+                SpawnBolt(boss.transform.position + Vector3.up * 4.4f, aim * 29f, 18, new Color(1f, 0.16f, 0.25f), 0.80f);
+            }
+        }
+
+        private static Vector3 ComputeBallisticVelocity(Vector3 start, Vector3 end, float flightTime, float gravity)
+        {
+            Vector3 diff = end - start;
+            float vx = diff.x / flightTime;
+            float vz = diff.z / flightTime;
+            float vy = (diff.y + 0.5f * gravity * flightTime * flightTime) / flightTime;
+            return new Vector3(vx, vy, vz);
+        }
+
+        private void UpdateAerialBossBehavior(IdhEnemyUnit boss, float t, bool playerSafe)
+        {
+            Vector3 toPlayer = _playerRoot.position - boss.transform.position;
+            if (toPlayer.sqrMagnitude > 0.01f)
+                boss.transform.rotation = Quaternion.Slerp(boss.transform.rotation, Quaternion.LookRotation(toPlayer.normalized), 5f * Time.deltaTime);
+
+            float speedScale = 1f + (_waveNumber - 1) * 0.08f;
+
+            if (boss.BossMode == BossAttackMode.HunterSniper)
+            {
+                Vector3 perch = _playerRoot.position - new Vector3(toPlayer.x, 0f, toPlayer.z).normalized * 26f + Vector3.up * 15f;
+                perch += Vector3.Cross(Vector3.up, toPlayer.normalized) * (Mathf.Sin(t * 0.9f) * 12f);
+                boss.transform.position = Vector3.Lerp(boss.transform.position, perch, 2.2f * Time.deltaTime);
+
+                if (boss.SniperSightLine != null)
+                {
+                    bool locking = !playerSafe && t < boss.LockSightUntil;
+                    boss.SniperSightLine.enabled = locking;
+                    if (locking)
+                    {
+                        boss.SniperSightLine.SetPosition(0, boss.transform.position);
+                        boss.SniperSightLine.SetPosition(1, _playerRoot.position + Vector3.up * 0.35f);
+                    }
+                }
+
+                if (!playerSafe && t >= boss.NextFireTime)
+                {
+                    if (boss.LockSightUntil <= t - 0.1f && boss.LockSightUntil < boss.NextFireTime)
+                    {
+                        boss.LockSightUntil = t + 0.75f;
+                        boss.NextFireTime = t + 0.75f;
+                        _fx.PlayEnemyVocalAt(boss.transform.position, true);
+                    }
+                    else
+                    {
+                        _fx.PlayEnemyFireAt(boss.transform.position, true);
+                        Vector3 aim = (_playerRoot.position + Vector3.up * 0.35f - boss.transform.position).normalized;
+                        for (int k = -1; k <= 1; k++)
+                            SpawnBolt(boss.transform.position, (Quaternion.AngleAxis(k * 3.5f, Vector3.up) * aim) * 31f * speedScale, 20, new Color(1f, 0.12f, 0.32f), 0.75f);
+                        boss.NextFireTime = t + 2.6f;
+                    }
+                }
+            }
+            else if (boss.BossMode == BossAttackMode.DivebombCarrier)
+            {
+                if (boss.SniperSightLine != null) boss.SniperSightLine.enabled = false;
+                if (!boss.IsDiving && !playerSafe && t >= boss.NextFireTime)
+                {
+                    boss.IsDiving = true;
+                    Vector3 flatDir = new Vector3(toPlayer.x, 0f, toPlayer.z).normalized;
+                    boss.DiveTarget = _playerRoot.position + flatDir * 24f + Vector3.up * 8.5f;
+                    boss.DiveEndsAt = t + 2.1f;
+                    boss.NextFireTime = t + 4.4f;
+                    _fx.PlayEnemyVocalAt(boss.transform.position, true);
+                }
+
+                if (boss.IsDiving)
+                {
+                    boss.transform.position = Vector3.MoveTowards(boss.transform.position, boss.DiveTarget, 30f * Time.deltaTime);
+                    if (t >= boss.NextMineDropTime)
+                    {
+                        // Drop sleek impact-exploding Carpet Bombs that detonate in huge fireballs on ground hit!
+                        boss.NextMineDropTime = t + 0.34f;
+                        Vector3 dropVel = boss.transform.forward * 6f + Vector3.down * 3f;
+                        SpawnDropBomb(boss.transform.position + Vector3.down * 1.2f, dropVel, 26, 7.5f);
+                    }
+                    if (t >= boss.DiveEndsAt || Vector3.Distance(boss.transform.position, boss.DiveTarget) < 2.5f)
+                        boss.IsDiving = false;
+                }
+                else
+                {
+                    Vector3 climb = boss.transform.position;
+                    climb.y = Mathf.Lerp(climb.y, 15f, 3f * Time.deltaTime);
+                    boss.transform.position = climb;
+                }
+            }
+            else
+            {
+                if (boss.SniperSightLine != null) boss.SniperSightLine.enabled = false;
+                if (!playerSafe && t >= boss.NextTeleportTime)
+                {
+                    boss.NextTeleportTime = t + 4.0f;
+                    float randAngle = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                    Vector3 blinkPos = EnforceSafeHouseRepulsion(_playerRoot.position + new Vector3(Mathf.Cos(randAngle) * 24f, 11f, Mathf.Sin(randAngle) * 24f));
+                    _fx.SpawnShatterBurst(boss.transform.position, new Color(0.85f, 0.2f, 1f), 14);
+                    boss.transform.position = blinkPos;
+                    _fx.SpawnShockwave(blinkPos, new Color(1f, 0.15f, 0.45f), 16f);
+                    _fx.PlayBossPhase();
+                }
+
+                if (!playerSafe && t >= boss.NextFireTime)
+                {
+                    boss.NextFireTime = t + 1.75f;
+                    _fx.PlayEnemyFireAt(boss.transform.position, true);
+                    Vector3 aim = (_playerRoot.position + Vector3.up * 0.35f - boss.transform.position).normalized;
+                    SpawnBolt(boss.transform.position, aim * 27f * speedScale, 22, new Color(1f, 0.08f, 0.25f), 0.85f);
+                    for (int r = 0; r < 10; r++)
+                    {
+                        float ang = (r / 10f) * Mathf.PI * 2f + t;
+                        Vector3 rDir = new Vector3(Mathf.Cos(ang), -0.20f, Mathf.Sin(ang)).normalized;
+                        SpawnBolt(boss.transform.position, rDir * 21f * speedScale, 15, new Color(0.95f, 0.22f, 0.85f), 0.62f);
+                    }
+                }
+            }
+        }
+
+        private void FireSwarmAttack(IdhEnemyUnit unit)
+        {
+            Vector3 origin = unit.transform.position + (unit.IsGroundUnit() ? Vector3.up * 1.8f : Vector3.zero);
+            Vector3 aim = (_playerRoot.position + Vector3.up * 0.4f - origin).normalized;
+            float speedScale = 1f + (_waveNumber - 1) * 0.08f;
+
+            _fx.PlayEnemyFireAt(origin, unit.Kind == EnemyKind.MiniBossGunship || unit.Kind == EnemyKind.GroundJuggernaut);
+
+            if (unit.Kind == EnemyKind.MiniBossGunship)
+            {
+                for (int k = -1; k <= 1; k++)
+                    SpawnBolt(origin, (Quaternion.AngleAxis(k * 8f, Vector3.up) * aim) * 23f * speedScale, 15, new Color(1f, 0.35f, 0.12f), 0.65f);
+            }
+            else if (unit.Kind == EnemyKind.GroundJuggernaut)
+            {
+                // Heavy slow mortar/plasma blast!
+                SpawnDropBomb(origin + Vector3.up * 0.8f, ComputeBallisticVelocity(origin + Vector3.up * 0.8f, _playerRoot.position, 1.15f, 18.5f), 18, 5.2f);
+            }
+            else if (unit.Kind == EnemyKind.GroundRobot)
+            {
+                SpawnBolt(origin + unit.transform.right * 0.7f, aim * 22f * speedScale, 12, new Color(1f, 0.55f, 0.10f), 0.48f);
+                SpawnBolt(origin - unit.transform.right * 0.7f, aim * 22f * speedScale, 12, new Color(1f, 0.55f, 0.10f), 0.48f);
+            }
+            else if (unit.Kind == EnemyKind.GroundScout)
+            {
+                SpawnBolt(origin, aim * 26f * speedScale, 9, new Color(0.98f, 0.28f, 0.85f), 0.42f);
+            }
+            else
+            {
+                SpawnBolt(origin, aim * 21f * speedScale, 11, new Color(1f, 0.25f, 0.15f), 0.50f);
+            }
+        }
+
+        private void SpawnBolt(Vector3 pos, Vector3 vel, int damage, Color color, float size)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            DestroyImmediate(go.GetComponent<Collider>());
+            go.transform.position = pos;
+            go.transform.localScale = new Vector3(size * 0.46f, size * 1.18f, size * 0.46f);
+            if (vel.sqrMagnitude > 0.01f)
+                go.transform.rotation = Quaternion.LookRotation(vel.normalized) * Quaternion.Euler(90f, 0f, 0f);
+            SetMaterialColor(go, color, true);
+
+            _enemyProjectiles.Add(new EnemyProjectile
+            {
+                Go = go,
+                Velocity = vel,
+                ExpireAt = Time.time + 4.5f,
+                Damage = damage,
+                IsImpactBomb = false
+            });
+        }
+
+        private void SpawnDropBomb(Vector3 pos, Vector3 vel, int damage, float blastRadius)
+        {
+            var go = IdhHighFidelityMeshes.CreateDropBombVisual(_darkMetalMat, new Color(1.0f, 0.24f, 0.12f));
+            go.transform.position = pos;
+            _enemyProjectiles.Add(new EnemyProjectile
+            {
+                Go = go,
+                Velocity = vel,
+                ExpireAt = Time.time + 6.5f,
+                Damage = damage,
+                IsImpactBomb = true,
+                BlastRadius = blastRadius
+            });
+        }
+
+        private void UpdateDamagePopups()
+        {
+            float t = Time.time;
+            float dt = Time.deltaTime;
+            for (int i = _damagePopups.Count - 1; i >= 0; i--)
+            {
+                var p = _damagePopups[i];
+                if (t - p.BornAt >= p.Duration) { _damagePopups.RemoveAt(i); continue; }
+                p.WorldPos += Vector3.up * (p.IsCrit ? 2.6f : 1.9f) * dt;
+            }
+        }
+
+        private bool IsCriticalWeakpointHit(IdhEnemyUnit unit, Vector3 hitPoint)
+        {
+            float dy = hitPoint.y - unit.transform.position.y;
+            switch (unit.Kind)
+            {
+                case EnemyKind.GroundScout: return dy >= 0.92f;
+                case EnemyKind.GroundRobot: return dy >= 2.05f;
+                case EnemyKind.GroundJuggernaut: return dy >= 2.55f;
+                case EnemyKind.GroundBossColossus: return dy >= 5.20f;
+                case EnemyKind.SectorBoss:
+                    return Vector3.Distance(hitPoint, unit.transform.position + Vector3.down * 0.4f) < 1.9f;
+                case EnemyKind.MiniBossGunship:
+                    return Vector3.Distance(hitPoint, unit.transform.position + unit.transform.forward * 1.1f) < 1.25f;
+                default: // AirStriker central optical eye
+                    return Vector3.Distance(hitPoint, unit.transform.position) < 0.72f;
+            }
+        }
+
+        private void DamageEnemy(IdhEnemyUnit unit, int damage, Vector3 hitPoint, bool explosiveBypassShield)
+        {
+            if (Time.time < unit.InvulnerableUntil)
+            {
+                _fx.SpawnShatterBurst(hitPoint, Color.yellow, 4);
+                return;
+            }
+
+            bool isCrit = !explosiveBypassShield && IsCriticalWeakpointHit(unit, hitPoint);
+            if (isCrit)
+            {
+                damage = Mathf.Max(damage + 1, Mathf.RoundToInt(damage * 2.5f));
+                _fx.SpawnShatterBurst(hitPoint, new Color(1f, 0.88f, 0.20f), 10);
+            }
+            else if (unit.Kind == EnemyKind.GroundJuggernaut && !explosiveBypassShield)
+            {
+                Vector3 toShooter = (_playerRoot.position - unit.transform.position).normalized;
+                if (Vector3.Dot(unit.transform.forward, toShooter) > 0.45f)
+                {
+                    damage = Mathf.Max(1, damage / 2);
+                    _fx.SpawnShatterBurst(hitPoint, new Color(1f, 0.55f, 0.14f), 6);
+                }
+            }
+
+            unit.Hp -= damage;
+            unit.FlashUntil = Time.time + 0.10f;
+            foreach (var r in unit.Renderers) if (r != null) r.material.color = Color.white;
+            if (!isCrit) _fx.SpawnShatterBurst(hitPoint, new Color(1f, 0.78f, 0.2f), 5);
+
+            // Spawn rising `-Damage` / `-XX CRIT!` floating subtraction popup!
+            _damagePopups.Add(new FloatingDamagePopup
+            {
+                WorldPos = hitPoint + Vector3.up * 0.45f + UnityEngine.Random.insideUnitSphere * 0.25f,
+                Text = isCrit ? ("-" + damage + " CRIT!") : ("-" + damage),
+                Color = isCrit ? new Color(1f, 0.85f, 0.20f) : Color.white,
+                BornAt = Time.time,
+                Duration = isCrit ? 1.05f : 0.75f,
+                IsCrit = isCrit
+            });
+
+            if (unit.IsBoss() && unit.Hp > 0)
+            {
+                float ratio = unit.Hp / (float)unit.MaxHp;
+                if (unit.BossPhase == 1 && ratio <= 0.66f)
+                {
+                    unit.BossPhase = 2;
+                    unit.BossMode = BossAttackMode.DivebombCarrier;
+                    unit.InvulnerableUntil = Time.time + 1.8f;
+                    _fx.PlayBossPhase();
+                    _fx.SpawnShockwave(unit.transform.position, new Color(1f, 0.65f, 0.14f), 28f);
+                    if (unit.Kind == EnemyKind.GroundBossColossus)
+                    {
+                        SpawnEnemyUnit(EnemyKind.GroundScout, unit.transform.position, SwarmPersonality.BlinkyPursuer);
+                        PushFeed("🔥 GOLIATH PHASE 2: SEISMIC SHOCKWAVE + STALKERS!");
+                    }
+                    else
+                    {
+                        PushFeed("🔥 DREADNOUGHT PHASE 2: IMPACT CARPET BOMBING RUN!");
+                    }
+                }
+                else if (unit.BossPhase == 2 && ratio <= 0.33f)
+                {
+                    unit.BossPhase = 3;
+                    unit.BossMode = BossAttackMode.SiegeTeleporter;
+                    unit.InvulnerableUntil = Time.time + 1.5f;
+                    unit.NextTeleportTime = Time.time + 1.5f;
+                    _fx.PlayBossPhase();
+                    _fx.SpawnShockwave(unit.transform.position, new Color(1f, 0.12f, 0.32f), 32f);
+                    PushFeed(unit.Kind == EnemyKind.GroundBossColossus
+                        ? "☠ GOLIATH PHASE 3: CLUSTER MORTAR SIEGE!"
+                        : "☠ DREADNOUGHT PHASE 3: BLINK SIEGE BARRAGE!");
+                }
+            }
+
+            if (unit.Hp <= 0) DestroyEnemyNow(unit);
+            else _fx.PlayEnemyHurt();
+        }
+
+        private void DestroyEnemyNow(IdhEnemyUnit unit)
+        {
+            Vector3 pos = unit.transform.position + (unit.IsGroundUnit() ? Vector3.up * 1.5f : Vector3.zero);
+            EnemyKind kind = unit.Kind;
+            _enemies.Remove(unit);
+            Destroy(unit.gameObject);
+            _cameraShake = Mathf.Max(_cameraShake, unit.IsBoss() ? 0.80f : 0.35f);
+
+            if (unit.IsBoss())
+            {
+                _fx.SpawnRealExplosion(pos, new Color(1f, 0.32f, 0.14f), 14f, true);
+                _hullHp = MaxHull();
+                _shieldHp = MaxShield();
+                SpawnAmmoDrop(pos, 64);
+                RegisterComboAndRewards(1400, 420);
+                PushFeed("🏆 BOSS VANQUISHED! Hull & Shields Restored · Ammo Drop Spawned");
+            }
+            else if (kind == EnemyKind.MiniBossGunship || kind == EnemyKind.GroundJuggernaut)
+            {
+                _fx.SpawnRealExplosion(pos, new Color(1f, 0.50f, 0.14f), 7.5f, true);
+                SpawnAmmoDrop(pos, 32);
+                RegisterComboAndRewards(360, 110);
+            }
+            else
+            {
+                _fx.SpawnRealExplosion(pos, new Color(1f, 0.56f, 0.18f), 4.5f, true);
+                if (UnityEngine.Random.value < 0.45f) SpawnAmmoDrop(pos, 20);
+                RegisterComboAndRewards(140, 42);
+            }
+        }
+
+        private void UpdateEncountersAndTracers()
+        {
+            float t = Time.time;
+            foreach (var kv in _activeEncounters)
+            {
+                if (kv.Value.CoreVisual != null)
+                    kv.Value.CoreVisual.transform.Rotate(Vector3.up, (24f + kv.Value.Data.severity * 60f) * Time.deltaTime, Space.World);
+                foreach (var target in kv.Value.Targets)
+                    if (target != null) target.transform.Rotate(Vector3.up, 48f * Time.deltaTime, Space.World);
+            }
+
+            for (int i = _tracers.Count - 1; i >= 0; i--)
+            {
+                if (t >= _tracers[i].ExpireAt)
+                {
+                    if (_tracers[i].Line != null) Destroy(_tracers[i].Line.gameObject);
+                    _tracers.RemoveAt(i);
+                }
+            }
+        }
+
+        private void SpawnLaserTracer(Vector3 start, Vector3 end, Color col, float width)
+        {
+            var go = new GameObject("LaserTracer");
+            var lr = go.AddComponent<LineRenderer>();
+            lr.positionCount = 2;
+            lr.SetPosition(0, start);
+            lr.SetPosition(1, end);
+            lr.startWidth = width;
+            lr.endWidth = width * 0.35f;
+            lr.material = new Material(Shader.Find("Sprites/Default"));
+            lr.startColor = Color.white;
+            lr.endColor = col;
+            _tracers.Add(new LaserTracer { Line = lr, ExpireAt = Time.time + 0.075f });
+        }
+
+        // ==================== HIGH-SNR HUD v2 DISPATCH ====================
+
+        private void OnGUI()
+        {
+            if (_hud == null || _playerRoot == null || _fpsCamera == null) return;
+
+            _compassBuf.Clear();
+            _worldTagBuf.Clear();
+            _enemyBarBuf.Clear();
+            _damageNumBuf.Clear();
+
+            // Project graphical Enemy Health Bars (NO raw HP numbers!)
+            foreach (var e in _enemies)
+            {
+                if (e == null) continue;
+                bool show = e.Hp < e.MaxHp || e == _aimedEnemy || e.IsBoss();
+                if (!show) continue;
+                float headOffset = e.Kind == EnemyKind.GroundBossColossus ? 9.0f
+                    : (e.Kind == EnemyKind.GroundJuggernaut ? 3.8f
+                    : (e.Kind == EnemyKind.GroundRobot ? 3.1f
+                    : (e.Kind == EnemyKind.GroundScout ? 2.0f
+                    : (e.Kind == EnemyKind.SectorBoss ? 3.6f : 2.1f))));
+                Vector3 sp = _fpsCamera.WorldToScreenPoint(e.transform.position + Vector3.up * headOffset);
+                if (sp.z > 0f && sp.z < 75f)
+                {
+                    _enemyBarBuf.Add(new IdhGameHud.EnemyHealthBar
+                    {
+                        ScreenPos = new Vector2(sp.x, sp.y),
+                        Fill01 = e.MaxHp > 0 ? Mathf.Clamp01(e.Hp / (float)e.MaxHp) : 0f,
+                        Width = e.IsBoss() ? 110f : (e.Kind == EnemyKind.GroundJuggernaut || e.Kind == EnemyKind.MiniBossGunship ? 74f : 54f),
+                        IsBoss = e.IsBoss()
+                    });
+                }
+            }
+
+            // Project rising `-Damage` / `CRIT!` subtraction popups
+            float nowT = Time.time;
+            foreach (var dp in _damagePopups)
+            {
+                Vector3 sp = _fpsCamera.WorldToScreenPoint(dp.WorldPos);
+                if (sp.z > 0f && sp.z < 85f)
+                {
+                    float alpha = Mathf.Clamp01(1f - (nowT - dp.BornAt) / dp.Duration);
+                    _damageNumBuf.Add(new IdhGameHud.DamageNumber
+                    {
+                        ScreenPos = new Vector2(sp.x, sp.y),
+                        Text = dp.Text,
+                        Color = dp.Color,
+                        Alpha = alpha,
+                        IsCrit = dp.IsCrit
+                    });
+                }
+            }
+
+            Vector3 fwd = _playerRoot.forward;
+            fwd.y = 0f;
+            Vector3 fwdNorm = fwd.sqrMagnitude > 0.001f ? fwd.normalized : Vector3.forward;
+
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 toW = IdhProceduralPbr.WingPositions[i] - _playerRoot.position;
+                toW.y = 0f;
+                float ang = Vector3.SignedAngle(fwdNorm, toW.normalized, Vector3.up);
+                if (Mathf.Abs(ang) <= 85f)
+                {
+                    _compassBuf.Add(new IdhGameHud.CompassBlip
+                    {
+                        Label = WingShortNames[i],
+                        NormalizedX = ang / 90f,
+                        Color = _wingUnlocked[i] ? new Color(0.80f, 0.90f, 1f) : new Color(1f, 0.65f, 0.35f),
+                        Highlight = false
+                    });
+                }
+            }
+
+            ActiveEncounter nearestEncounter = null;
+            float nearestDist = 32f;
+            foreach (var kv in _activeEncounters)
+            {
+                var enc = kv.Value;
+                Vector3 sectorPos = _sectorPositions[enc.SectorIndex];
+                float d = Vector3.Distance(_playerRoot.position, sectorPos);
+                if (d < nearestDist) { nearestDist = d; nearestEncounter = enc; }
+
+                Vector3 toS = sectorPos - _playerRoot.position;
+                toS.y = 0f;
+                float ang = Vector3.SignedAngle(fwdNorm, toS.normalized, Vector3.up);
+                _compassBuf.Add(new IdhGameHud.CompassBlip
+                {
+                    Label = "S" + (enc.SectorIndex + 1).ToString("00"),
+                    NormalizedX = Mathf.Clamp(ang / 90f, -1f, 1f),
+                    Color = enc.Tier == DecisionTier.Critical ? new Color(1f, 0.24f, 0.34f) : ArchetypeColor(enc.Data.archetype),
+                    Highlight = true
+                });
+
+                foreach (var target in enc.Targets)
+                {
+                    if (target == null) continue;
+                    Vector3 sp = _fpsCamera.WorldToScreenPoint(target.transform.position + Vector3.up * 2.2f);
+                    if (sp.z > 0f && sp.z < 52f)
+                    {
+                        bool focused = (_aimedTarget == target);
+                        string sub = !string.IsNullOrEmpty(target.TradeoffSummary) ? target.TradeoffSummary : ("Cost " + target.Cost.ToString("0.#"));
+                        _worldTagBuf.Add(new IdhGameHud.WorldTag
+                        {
+                            ScreenPos = new Vector2(sp.x, sp.y),
+                            Title = (focused ? "► " : "") + target.Label,
+                            Subtitle = sub,
+                            Accent = !target.Reversible ? new Color(1f, 0.35f, 0.42f) : (focused ? new Color(0.22f, 0.95f, 0.58f) : new Color(0.24f, 0.86f, 1f)),
+                            Focused = focused
+                        });
+                    }
+                }
+            }
+
+            foreach (var ped in _pedestals)
+            {
+                if (ped.Claimed && !ped.Repeatable) continue;
+                Vector3 sp = _fpsCamera.WorldToScreenPoint(ped.transform.position + Vector3.up * 3.0f);
+                if (sp.z > 0f && sp.z < 26f)
+                {
+                    bool near = (_nearbyPedestal == ped);
+                    int shownCost = ped.Perk == PerkKind.WeaponOverclock ? WeaponOverclockCost() : ped.Cost;
+                    string shownTitle = ped.Perk == PerkKind.WeaponOverclock ? ("OVERCLOCK TO MK " + (_weaponMkLevel + 1)) : ped.Title;
+                    _worldTagBuf.Add(new IdhGameHud.WorldTag
+                    {
+                        ScreenPos = new Vector2(sp.x, sp.y),
+                        Title = shownTitle + " · " + shownCost + " Shards",
+                        Subtitle = ped.Description,
+                        Accent = near ? new Color(0.22f, 0.95f, 0.58f) : new Color(0.95f, 0.80f, 0.30f),
+                        Focused = near
+                    });
+                }
+            }
+
+            string promptTitle = null;
+            string promptSub = null;
+            Color promptAccent = new Color(0.16f, 0.90f, 1f);
+            if (_nearbyGate != null)
+            {
+                promptTitle = "[E] UNLOCK " + _nearbyGate.WingName + " (" + _nearbyGate.UnlockCost + ")";
+                promptSub = "Forward Sanctuary, Vault & Exclusive Perks";
+                promptAccent = new Color(1f, 0.78f, 0.24f);
+            }
+            else if (_nearbyPedestal != null && _aimedTarget == null)
+            {
+                int shownCost = _nearbyPedestal.Perk == PerkKind.WeaponOverclock ? WeaponOverclockCost() : _nearbyPedestal.Cost;
+                string shownTitle = _nearbyPedestal.Perk == PerkKind.WeaponOverclock ? ("OVERCLOCK TO MK " + (_weaponMkLevel + 1)) : _nearbyPedestal.Title;
+                promptTitle = "[E] " + shownTitle + " (" + shownCost + " Shards)";
+                promptSub = _nearbyPedestal.Description;
+                promptAccent = new Color(0.22f, 0.95f, 0.58f);
+            }
+            else if (_aimedTarget != null)
+            {
+                promptTitle = "COMMIT: " + _aimedTarget.Label;
+                promptSub = _aimedTarget.TradeoffSummary;
+                promptAccent = new Color(0.22f, 0.95f, 0.58f);
+            }
+            else if (_aimedEnemy != null)
+            {
+                promptTitle = _aimedEnemy.DisplayTag();
+                promptAccent = new Color(1f, 0.28f, 0.36f);
+            }
+
+            var boss = GetActiveBoss(out int activeBossCount);
+            float shCountdown = (_currentSafeHouse != null && _currentSafeHouse.CountdownEndsAt > Time.time &&
+                                 (_currentSafeHouse.SectorIndex < 0 || !IsSectorOccupied(_currentSafeHouse.SectorIndex)))
+                ? (_currentSafeHouse.CountdownEndsAt - Time.time) : 0f;
+
+            var snap = new IdhGameHud.HudSnapshot
+            {
+                IsDead = _isDead,
+                DeathSummary = _deathSummary,
+                DamageFlashAlpha = Time.time < _damageFlashUntil ? ((_damageFlashUntil - Time.time) / 0.25f) * 0.32f : 0f,
+                AdsBlend = _adsBlend,
+                HitmarkerActive = Time.time < _hitmarkerUntil,
+                AimedOnDecision = _aimedTarget != null,
+                AimedOnEnemy = _aimedEnemy != null,
+
+                WaveNumber = _waveNumber,
+                EnemiesAlive = _enemies.Count,
+                EnemiesPendingSpawn = _waveSpawnQueue.Count,
+                InIntermission = _inWaveIntermission,
+                IntermissionSecondsLeft = Mathf.Max(0f, _intermissionEndsAt - Time.time),
+                Score = _score,
+                ComboMultiplier = _comboMultiplier,
+                CarriedShards = _carriedShards,
+                BankedShards = _bankedShards,
+
+                ShieldHp = _shieldHp,
+                MaxShieldHp = MaxShield(),
+                HullHp = _hullHp,
+                MaxHullHp = MaxHull(),
+                JetpackFuel = _jetpackFuel,
+
+                AmmoInMag = _ammoInMag,
+                MaxMag = MaxMagSize(),
+                ReserveAmmo = _reserveAmmo,
+                WeaponMkLevel = _weaponMkLevel,
+                IsReloading = _isReloading,
+                ReloadProgress01 = _isReloading ? Mathf.InverseLerp(_reloadStartedAt, _reloadFinishesAt, Time.time) : 0f,
+                OverdriveActive = IsOverdriveActive(),
+                GrenadeCooldownLeft = Mathf.Max(0f, _nextGrenadeTime - Time.time),
+                GrenadeCooldownMax = GrenadeCooldownSeconds,
+                GrappleCooldownLeft = Mathf.Max(0f, _nextGrappleTime - Time.time),
+                GrappleCooldownMax = GrappleCooldownDuration(),
+                DashCooldownLeft = Mathf.Max(0f, _nextDashTime - Time.time),
+                DashCooldownMax = DashCooldownDuration(),
+
+                HasRapidPlasma = _upgRapidPlasma,
+                HasShockwave = _upgShockwaveRounds,
+                HasTurboJet = _upgTurboJetpack,
+                HasSpeedBoost = _upgSpeedBoosters,
+                HasShieldMatrix = _upgShieldMatrix,
+                HasApexRelic = _upgApexDamage,
+
+                InSafeHouse = _currentSafeHouse != null,
+                SafeHouseName = _currentSafeHouse != null ? _currentSafeHouse.Name : "",
+                SafeHouseHasBank = _currentSafeHouse != null && _currentSafeHouse.HasBank,
+                SafeHouseCountdownLeft = shCountdown,
+
+                HasBoss = boss != null,
+                ActiveBossCount = activeBossCount,
+                BossTitle = boss != null ? boss.DisplayTag() : "",
+                BossHp = boss != null ? boss.Hp : 0,
+                BossMaxHp = boss != null ? boss.MaxHp : 1,
+                BossPhase = boss != null ? boss.BossPhase : 1,
+
+                HasNearestDecision = nearestEncounter != null,
+                DecisionHeader = nearestEncounter != null ? ("S" + (nearestEncounter.SectorIndex + 1).ToString("00") + " · " + nearestEncounter.Tier.ToString().ToUpper() + " " + nearestEncounter.Data.archetype) : "",
+                DecisionPrinciple = nearestEncounter != null ? nearestEncounter.Data.principle_tension : "",
+                DecisionBrief = nearestEncounter != null ? nearestEncounter.Data.decision_brief : "",
+                DecisionAccent = nearestEncounter != null ? (nearestEncounter.Tier == DecisionTier.Critical ? new Color(1f, 0.24f, 0.34f) : ArchetypeColor(nearestEncounter.Data.archetype)) : Color.cyan,
+
+                InboxOpen = _inboxOpen,
+                InboxItems = _inboxItems,
+                SelectedInboxIndex = _selectedInboxIdx,
+
+                CenterPromptTitle = promptTitle,
+                CenterPromptSub = promptSub,
+                CenterPromptAccent = promptAccent,
+                FeedMessage = _hudFeed,
+                FeedVisible = Time.time < _hudFeedUntil,
+                QueuedRadarCount = _radarQueue.Count,
+
+                CompassBlips = _compassBuf,
+                WorldTags = _worldTagBuf,
+                EnemyBars = _enemyBarBuf,
+                DamageNumbers = _damageNumBuf
+            };
+
+            _hud.Draw(
+                snap,
+                RedeployAfterDeath,
+                idx => _selectedInboxIdx = idx,
+                ResolveInboxFromModal,
+                () => SetInboxOpen(false)
+            );
+        }
+
+        private static int ParseSectorIndex(string streamId)
+        {
+            if (!string.IsNullOrEmpty(streamId))
+            {
+                int underscore = streamId.LastIndexOf('_');
+                if (underscore >= 0 && int.TryParse(streamId.Substring(underscore + 1), out int n))
+                    return Mathf.Clamp((n - 1) % SectorCount, 0, SectorCount - 1);
+            }
+            return 0;
+        }
+
+        private static Color ArchetypeColor(string archetype)
+        {
+            switch (archetype)
+            {
+                case "JAM": return new Color(0.98f, 0.38f, 0.14f);
+                case "RESOURCE_NODE": return new Color(0.10f, 0.86f, 1.0f);
+                case "BET": return new Color(0.78f, 0.38f, 1.0f);
+                default: return new Color(0.98f, 0.22f, 0.36f);
+            }
+        }
+
+        private static void SetMaterialColor(GameObject go, Color color, bool emissive)
+        {
+            var rend = go.GetComponent<Renderer>();
+            if (rend == null) return;
+            rend.material.color = color;
+            if (emissive)
+            {
+                rend.material.EnableKeyword("_EMISSION");
+                rend.material.SetColor("_EmissionColor", color * 0.65f);
+            }
+        }
+    }
+}
