@@ -700,6 +700,57 @@ namespace IdhHarness
             return root;
         }
 
+        /// <summary>
+        /// Heavy Two-Leaf Sliding Sci-Fi Armored Blast Door (replaces flat translucent red barrier cubes!).
+        /// Slides smoothly open along local X when unlocked!
+        /// </summary>
+        public static GameObject CreateArmoredBlastDoor(
+            Vector3 center,
+            float yRotDeg,
+            float width,
+            float height,
+            Material metalMat,
+            Material darkMat,
+            out Transform leftLeaf,
+            out Transform rightLeaf,
+            out Renderer[] lockBarRenderers)
+        {
+            var root = new GameObject("ArmoredBlastDoor");
+            root.transform.position = center;
+            root.transform.rotation = Quaternion.Euler(0f, yRotDeg, 0f);
+
+            Material amberLock = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(1.0f, 0.36f, 0.14f));
+            float halfW = width * 0.5f;
+            float leafW = halfW - 0.15f;
+
+            // Heavy Reinforced Steel Door Frame (jambs + armored header)
+            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(-halfW - 0.55f, 0f, 0f), new Vector3(1.1f, height + 0.6f, 1.4f), Vector3.zero, metalMat);
+            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3( halfW + 0.55f, 0f, 0f), new Vector3(1.1f, height + 0.6f, 1.4f), Vector3.zero, metalMat);
+            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(0f, height * 0.5f + 0.55f, 0f), new Vector3(width + 2.2f, 1.1f, 1.5f), Vector3.zero, darkMat);
+
+            // Left & Right Sliding Armored Steel Leaves
+            var lGo = new GameObject("BlastDoorLeft");
+            lGo.transform.SetParent(root.transform, false);
+            lGo.transform.localPosition = new Vector3(-halfW * 0.5f, 0f, 0f);
+            AddSolidPart(lGo.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(leafW, height, 0.72f), Vector3.zero, darkMat);
+            AddDecoPart(lGo.transform, PrimitiveType.Cube, new Vector3(0f, 0.8f, 0f), new Vector3(leafW * 0.82f, 0.65f, 0.90f), Vector3.zero, metalMat);
+            AddDecoPart(lGo.transform, PrimitiveType.Cube, new Vector3(0f, -1.6f, 0f), new Vector3(leafW * 0.82f, 0.65f, 0.90f), Vector3.zero, metalMat);
+            var barL = AddDecoPart(lGo.transform, PrimitiveType.Cube, new Vector3(leafW * 0.44f, 0f, 0f), new Vector3(0.18f, height * 0.78f, 0.96f), Vector3.zero, amberLock);
+
+            var rGo = new GameObject("BlastDoorRight");
+            rGo.transform.SetParent(root.transform, false);
+            rGo.transform.localPosition = new Vector3( halfW * 0.5f, 0f, 0f);
+            AddSolidPart(rGo.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(leafW, height, 0.72f), Vector3.zero, darkMat);
+            AddDecoPart(rGo.transform, PrimitiveType.Cube, new Vector3(0f, 0.8f, 0f), new Vector3(leafW * 0.82f, 0.65f, 0.90f), Vector3.zero, metalMat);
+            AddDecoPart(rGo.transform, PrimitiveType.Cube, new Vector3(0f, -1.6f, 0f), new Vector3(leafW * 0.82f, 0.65f, 0.90f), Vector3.zero, metalMat);
+            var barR = AddDecoPart(rGo.transform, PrimitiveType.Cube, new Vector3(-leafW * 0.44f, 0f, 0f), new Vector3(0.18f, height * 0.78f, 0.96f), Vector3.zero, amberLock);
+
+            leftLeaf = lGo.transform;
+            rightLeaf = rGo.transform;
+            lockBarRenderers = new[] { barL.GetComponent<Renderer>(), barR.GetComponent<Renderer>() };
+            return root;
+        }
+
         public static GameObject CreateDecisionCrystalCore(float scale, Color accent, Material darkMat)
         {
             var root = new GameObject("DecisionCrystalCore");

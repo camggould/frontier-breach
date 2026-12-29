@@ -57,12 +57,14 @@ namespace IdhHarness
         private AudioClip _clipFootstepC;
         private AudioClip _clipRifleRealSingle;
         private AudioClip _clipRifleRealRapid;
+        private AudioClip _clipHitmarkerTick;
         private AudioClip _clipHitMetalLight;
         private AudioClip _clipHitMetalBoss;
         private AudioClip _clipHitCritShatter;
         private AudioClip _clipShieldDeflect;
         private AudioClip _clipNoGrapple;
         private AudioClip _clipTurretRepair;
+        private AudioClip _clipDoorSlide;
         private AudioClip _clipDashWhoosh;
         private AudioClip _clipBigExplosion;
         private AudioClip _clipGrenadeThrow;
@@ -119,12 +121,14 @@ namespace IdhHarness
             _clipFootstepA = Resources.Load<AudioClip>("RealSfx/step_gravel_1") ?? SynthFootstep(110f, 1.0f);
             _clipFootstepB = Resources.Load<AudioClip>("RealSfx/step_gravel_2") ?? SynthFootstep(126f, 0.92f);
             _clipFootstepC = Resources.Load<AudioClip>("RealSfx/step_gravel_3") ?? SynthFootstep(118f, 0.96f);
-            _clipHitMetalLight = SynthMetalArmorClang(false);
-            _clipHitMetalBoss = SynthMetalArmorClang(true);
+            _clipHitmarkerTick = SynthTactileHitmarker();
+            _clipHitMetalLight = SynthDampedArmorImpact(false);
+            _clipHitMetalBoss = SynthDampedArmorImpact(true);
             _clipHitCritShatter = SynthCritShatter();
             _clipShieldDeflect = SynthShieldRicochet();
-            _clipNoGrapple = SynthSweep(220f, 120f, 0.08f, 0.20f);
+            _clipNoGrapple = SynthGrappleWhiff();
             _clipTurretRepair = SynthTurretWrench();
+            _clipDoorSlide = SynthHydraulicDoorSlide();
             _clipDashWhoosh = SynthDashWhoosh();
             _clipBigExplosion = Resources.Load<AudioClip>("RealSfx/explosion_boom") ?? SynthLayeredExplosion();
             _clipGrenadeThrow = SynthSweep(360f, 180f, 0.14f, 0.22f);
@@ -250,24 +254,26 @@ namespace IdhHarness
             if (clip != null) AudioSource.PlayClipAtPoint(clip, pos, 0.34f);
         }
 
-        public void PlayEnemyHurt() { if (_clipHitMetalLight != null) _sfx.PlayOneShot(_clipHitMetalLight, 0.72f); }
+        public void PlayEnemyHurt() { if (_clipHitmarkerTick != null) _sfx.PlayOneShot(_clipHitmarkerTick, 0.55f); }
         public void PlayArmorHit(Vector3 pos, bool heavyOrBoss)
         {
-            var clip = heavyOrBoss ? _clipHitMetalBoss : _clipHitMetalLight;
-            if (clip != null)
+            // 1. Crisp, tight 2D tactile hitmarker thud (instant confirmation — ZERO pot/pan ringing!)
+            if (_clipHitmarkerTick != null)
             {
-                _sfx.pitch = UnityEngine.Random.Range(0.92f, 1.08f);
-                _sfx.PlayOneShot(clip, heavyOrBoss ? 0.94f : 0.70f);
+                _sfx.pitch = UnityEngine.Random.Range(0.95f, 1.06f);
+                _sfx.PlayOneShot(_clipHitmarkerTick, heavyOrBoss ? 0.62f : 0.48f);
                 _sfx.pitch = 1f;
-                if (heavyOrBoss) AudioSource.PlayClipAtPoint(clip, pos, 0.85f);
             }
+            // 2. True 3D distance-attenuated metallic armor punch right at the impact point!
+            var clip = heavyOrBoss ? _clipHitMetalBoss : _clipHitMetalLight;
+            if (clip != null) PlaySpatial3D(clip, pos, heavyOrBoss ? 0.92f : 0.68f, 5f, 68f);
         }
         public void PlayCritHit()
         {
             if (_clipHitCritShatter != null)
             {
                 _sfx.pitch = UnityEngine.Random.Range(0.97f, 1.05f);
-                _sfx.PlayOneShot(_clipHitCritShatter, 0.88f);
+                _sfx.PlayOneShot(_clipHitCritShatter, 0.78f);
                 _sfx.pitch = 1f;
             }
         }
@@ -275,12 +281,29 @@ namespace IdhHarness
         {
             if (_clipShieldDeflect != null)
             {
-                _sfx.PlayOneShot(_clipShieldDeflect, 0.80f);
-                AudioSource.PlayClipAtPoint(_clipShieldDeflect, pos, 0.82f);
+                if (_clipHitmarkerTick != null) _sfx.PlayOneShot(_clipHitmarkerTick, 0.30f);
+                PlaySpatial3D(_clipShieldDeflect, pos, 0.85f, 6f, 58f);
             }
         }
-        public void PlayNoGrappleClick() { if (_clipNoGrapple != null) _sfx.PlayOneShot(_clipNoGrapple, 0.45f); }
+        public void PlayNoGrappleClick() { if (_clipNoGrapple != null) _sfx.PlayOneShot(_clipNoGrapple, 0.62f); }
         public void PlayTurretRepair() { if (_clipTurretRepair != null) _sfx.PlayOneShot(_clipTurretRepair, 0.85f); }
+        public void PlayDoorSlideOpenAt(Vector3 pos) { if (_clipDoorSlide != null) PlaySpatial3D(_clipDoorSlide, pos, 0.92f, 8f, 55f); }
+
+        private void PlaySpatial3D(AudioClip clip, Vector3 pos, float volume, float minDist, float maxDist)
+        {
+            var go = new GameObject("SpatialSfx3D");
+            go.transform.position = pos;
+            var src = go.AddComponent<AudioSource>();
+            src.clip = clip;
+            src.volume = volume;
+            src.pitch = UnityEngine.Random.Range(0.92f, 1.08f);
+            src.spatialBlend = 1.0f;
+            src.rolloffMode = AudioRolloffMode.Logarithmic;
+            src.minDistance = minDist;
+            src.maxDistance = maxDist;
+            src.Play();
+            Destroy(go, clip.length + 0.12f);
+        }
         public void PlayExplosion() { if (_clipBigExplosion != null) _sfx.PlayOneShot(_clipBigExplosion, 0.82f); }
         public void PlayBigExplosionAt(Vector3 pos, float volume = 0.95f)
         {
@@ -567,30 +590,97 @@ namespace IdhHarness
             mps.Play();
         }
 
-        private static AudioClip SynthMetalArmorClang(bool heavyBoss)
+        private static AudioClip SynthTactileHitmarker()
         {
+            // Tight 42ms Call-of-Duty/Apex tactile hitmarker thud-tick (zero metallic ringing!)
             const int sr = 44100;
-            float dur = heavyBoss ? 0.34f : 0.15f;
-            int n = Mathf.RoundToInt(sr * dur);
+            int n = Mathf.RoundToInt(sr * 0.042f);
             float[] data = new float[n];
-            var rng = new System.Random(heavyBoss ? 881 : 882);
-            float[] freqs = heavyBoss
-                ? new[] { 385f, 742f, 1290f, 2080f, 3340f }
-                : new[] { 980f, 1690f, 2640f, 4120f };
+            var rng = new System.Random(512);
+            float lp = 0f;
             for (int i = 0; i < n; i++)
             {
                 float t = i / (float)sr;
-                float impactSnap = (t < 0.012f) ? ((float)(rng.NextDouble() * 2.0 - 1.0) * (1f - t / 0.012f) * 0.85f) : 0f;
-                float thud = Mathf.Sin(2f * Mathf.PI * (heavyBoss ? 115f : 190f) * t) * Mathf.Exp(-t * (heavyBoss ? 22f : 42f)) * 0.58f;
-                float ring = 0f;
-                for (int k = 0; k < freqs.Length; k++)
-                {
-                    float decay = Mathf.Exp(-t * (heavyBoss ? (10f + k * 5f) : (24f + k * 10f)));
-                    ring += Mathf.Sin(2f * Mathf.PI * freqs[k] * t) * decay * (0.36f / (k * 0.55f + 1f));
-                }
-                data[i] = Mathf.Clamp((impactSnap + thud + ring) * (heavyBoss ? 0.92f : 0.68f), -0.98f, 0.98f);
+                float raw = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += (raw - lp) * 0.35f;
+                float tick = lp * Mathf.Exp(-t * 115f) * 0.55f;
+                float thud = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(260f, 105f, t / 0.042f) * t) * Mathf.Exp(-t * 78f) * 0.65f;
+                data[i] = Mathf.Clamp(tick + thud, -0.95f, 0.95f);
             }
-            var c = AudioClip.Create(heavyBoss ? "HitMetalBoss" : "HitMetalLight", n, 1, sr, false);
+            var c = AudioClip.Create("TactileHitmarker", n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        private static AudioClip SynthDampedArmorImpact(bool heavyBoss)
+        {
+            // Heavily damped ballistics-on-steel punch + debris crunch (short decay — NO kitchen pot/pan ring!)
+            const int sr = 44100;
+            float dur = heavyBoss ? 0.19f : 0.11f;
+            int n = Mathf.RoundToInt(sr * dur);
+            float[] data = new float[n];
+            var rng = new System.Random(heavyBoss ? 881 : 882);
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += (noise - lp) * (heavyBoss ? 0.18f : 0.28f);
+                // Heavy low-end ballistic body punch + damped thick armor plate thud
+                float sub = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(heavyBoss ? 145f : 220f, 52f, t / dur) * t)
+                            * Mathf.Exp(-t * (heavyBoss ? 22f : 38f)) * 0.78f;
+                float crunch = lp * Mathf.Exp(-t * (heavyBoss ? 26f : 44f)) * 0.52f;
+                float dampSteel = Mathf.Sin(2f * Mathf.PI * (heavyBoss ? 520f : 840f) * t)
+                                * Mathf.Exp(-t * (heavyBoss ? 48f : 72f)) * 0.22f;
+                data[i] = Mathf.Clamp((sub + crunch + dampSteel) * (heavyBoss ? 0.92f : 0.72f), -0.96f, 0.96f);
+            }
+            var c = AudioClip.Create(heavyBoss ? "ArmorImpactHeavy" : "ArmorImpactLight", n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        private static AudioClip SynthGrappleWhiff()
+        {
+            // Crisp mechanical tether misfire/fall-short fizzle + retraction clunk!
+            const int sr = 44100;
+            int n = Mathf.RoundToInt(sr * 0.24f);
+            float[] data = new float[n];
+            var rng = new System.Random(733);
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float raw = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += (raw - lp) * 0.22f;
+                float zip = lp * Mathf.Exp(-t * 18f) * 0.45f;
+                float failTone = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(420f, 150f, t / 0.24f) * t) * Mathf.Exp(-t * 15f) * 0.45f;
+                float clunk = (t > 0.14f && t < 0.19f) ? Mathf.Sin(2f * Mathf.PI * 190f * (t - 0.14f)) * Mathf.Exp(-(t - 0.14f) * 55f) * 0.55f : 0f;
+                data[i] = Mathf.Clamp(zip + failTone + clunk, -0.95f, 0.95f);
+            }
+            var c = AudioClip.Create("GrappleWhiff", n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        private static AudioClip SynthHydraulicDoorSlide()
+        {
+            // Heavy pneumatic hiss + low mechanical gear rumble as armored blast doors part!
+            const int sr = 44100;
+            int n = Mathf.RoundToInt(sr * 0.85f);
+            float[] data = new float[n];
+            var rng = new System.Random(419);
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float env = Mathf.Sin(Mathf.Clamp01(t / 0.85f) * Mathf.PI);
+                float raw = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += (raw - lp) * 0.14f;
+                float hiss = (raw - lp) * Mathf.Exp(-t * 6.5f) * 0.42f;
+                float rumble = (Mathf.Sin(2f * Mathf.PI * 74f * t) * 0.45f + lp * 0.55f) * env;
+                data[i] = Mathf.Clamp((hiss + rumble) * 0.82f, -0.95f, 0.95f);
+            }
+            var c = AudioClip.Create("HydraulicDoorSlide", n, 1, sr, false);
             c.SetData(data, 0);
             return c;
         }

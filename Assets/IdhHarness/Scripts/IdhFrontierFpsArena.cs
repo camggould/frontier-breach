@@ -59,6 +59,13 @@ namespace IdhHarness
         public int UnlockCost;
         public bool Unlocked;
         public GameObject BarrierVisual;
+        public Transform LeftLeaf;
+        public Transform RightLeaf;
+        public Vector3 LeftClosedLocal;
+        public Vector3 RightClosedLocal;
+        public float SlideDistance = 9.5f;
+        public float OpenProgress;
+        public Renderer[] LockBars;
     }
 
     /// <summary>
@@ -235,6 +242,8 @@ namespace IdhHarness
         private bool _wasGrounded = true;
         private bool _isGrappling;
         private Vector3 _grapplePoint;
+        private float _grappleWhiffUntil;
+        private Vector3 _grappleWhiffDir;
         private LineRenderer _grappleLine;
         private GameObject _grappleAnchorVisual;
         private float _nextGrappleTime;
@@ -605,9 +614,18 @@ namespace IdhHarness
             }
 
             _nearbyGate = null;
-            float bestGateDist = 8.5f;
+            float bestGateDist = 11.0f;
             foreach (var gate in _wingGates)
             {
+                // Smoothly slide unlocked Armored Blast Doors open (or shut on Wave-1 run reset!)
+                float targetOpen = gate.Unlocked ? 1f : 0f;
+                if (gate.LeftLeaf != null && gate.RightLeaf != null && !Mathf.Approximately(gate.OpenProgress, targetOpen))
+                {
+                    gate.OpenProgress = Mathf.MoveTowards(gate.OpenProgress, targetOpen, 1.6f * Time.deltaTime);
+                    float ease = gate.OpenProgress * gate.OpenProgress * (3f - 2f * gate.OpenProgress);
+                    gate.LeftLeaf.localPosition = gate.LeftClosedLocal + Vector3.left * (gate.SlideDistance * ease);
+                    gate.RightLeaf.localPosition = gate.RightClosedLocal + Vector3.right * (gate.SlideDistance * ease);
+                }
                 if (gate.Unlocked) continue;
                 float d = Vector3.Distance(p, gate.transform.position);
                 if (d < bestGateDist) { bestGateDist = d; _nearbyGate = gate; }
@@ -720,13 +738,17 @@ namespace IdhHarness
 
         private void TryUnlockWingGate(IdhWingGate gate)
         {
-            if (!SpendShards(gate.UnlockCost)) { PushFeed("Need " + gate.UnlockCost + " Shards for " + gate.WingName); return; }
+            if (!SpendShards(gate.UnlockCost)) { PushFeed("Need " + gate.UnlockCost + " Shards to open " + gate.WingName); return; }
             gate.Unlocked = true;
             _wingUnlocked[gate.WingIndex] = true;
-            if (gate.BarrierVisual != null) gate.BarrierVisual.SetActive(false);
-            _fx.PlayPowerup();
-            _fx.SpawnShockwave(gate.transform.position, new Color(0.2f, 1f, 0.65f), 18f);
-            PushFeed("★ UNLOCKED " + gate.WingName);
+            if (gate.LockBars != null)
+            {
+                Material openMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(0.20f, 0.96f, 0.58f));
+                foreach (var r in gate.LockBars) if (r != null) r.sharedMaterial = openMat;
+            }
+            _fx.PlayDoorSlideOpenAt(gate.transform.position);
+            _fx.SpawnShockwave(gate.transform.position, new Color(0.2f, 1f, 0.65f), 16f);
+            PushFeed("★ BLAST DOOR OPENING — " + gate.WingName);
         }
 
         // Exponential Pack-a-Punch Overclock Scaling: stops Wave 16 MK-150 spam while keeping high waves pushable!
@@ -1110,7 +1132,7 @@ namespace IdhHarness
                 }
             }
 
-            // [F] = GROUNDED GRAPPLING HOOK (ONLY attaches to solid terrain/structures <= 64m & <= 26m altitude — ZERO skybox grapple!)
+            // [F] = GROUNDED GRAPPLING HOOK (diegetic fall-short whiff animation + misfire audio if no solid target!)
             if (Input.GetKeyDown(KeyCode.F) && Time.time >= _nextGrappleTime)
             {
                 Ray ray = _fpsCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
@@ -1118,14 +1140,17 @@ namespace IdhHarness
                 {
                     _grapplePoint = hit.point;
                     _isGrappling = true;
+                    _grappleWhiffUntil = 0f;
                     _nextGrappleTime = Time.time + GrappleCooldownDuration();
                     _fx.PlayGrapple();
                     _fx.SpawnShatterBurst(_grapplePoint, new Color(0.20f, 0.95f, 1f), 10);
                 }
                 else
                 {
+                    _grappleWhiffUntil = Time.time + 0.30f;
+                    _grappleWhiffDir = ray.direction;
+                    _nextGrappleTime = Time.time + 0.45f;
                     _fx.PlayNoGrappleClick();
-                    PushFeed("Grapple requires a solid surface within 64m (cannot grapple sky)");
                 }
             }
 
@@ -1398,14 +1423,17 @@ namespace IdhHarness
             if (_cc.isGrounded && !_wasGrounded) _fx.PlayLand();
             _wasGrounded = _cc.isGrounded;
 
-            // Animated multi-segment crackling plasma grapple tether + 3D anchor claw!
+            // Animated crackling plasma grapple tether + diegetic "fall-short whiff" animation when misfired!
             if (_grappleLine != null)
             {
-                _grappleLine.enabled = _isGrappling;
+                bool whiffing = !_isGrappling && Time.time < _grappleWhiffUntil;
+                _grappleLine.enabled = _isGrappling || whiffing;
                 if (_grappleAnchorVisual != null) _grappleAnchorVisual.SetActive(_isGrappling);
 
                 if (_isGrappling)
                 {
+                    _grappleLine.startColor = new Color(0.18f, 0.95f, 1f);
+                    _grappleLine.endColor = new Color(0.85f, 0.98f, 1f);
                     Vector3 handOrigin = _fpsCamera.transform.position - _fpsCamera.transform.right * 0.34f - _fpsCamera.transform.up * 0.22f;
                     Vector3 right = _fpsCamera.transform.right;
                     Vector3 up = _fpsCamera.transform.up;
@@ -1423,6 +1451,24 @@ namespace IdhHarness
                     {
                         _grappleAnchorVisual.transform.position = _grapplePoint;
                         _grappleAnchorVisual.transform.Rotate(Vector3.up, 320f * Time.deltaTime, Space.Self);
+                    }
+                }
+                else if (whiffing)
+                {
+                    // Tether shoots out ~22m, arcs limply downward with gravity, and retracts — zero nagging text!
+                    float pWhiff = 1f - ((_grappleWhiffUntil - Time.time) / 0.30f); // 0 -> 1
+                    float extend = Mathf.Sin(pWhiff * Mathf.PI); // shoots out then retracts
+                    float reach = 22f * extend;
+                    _grappleLine.startColor = new Color(1.0f, 0.54f, 0.16f);
+                    _grappleLine.endColor = new Color(1.0f, 0.28f, 0.14f, 0.45f);
+                    Vector3 handOrigin = _fpsCamera.transform.position - _fpsCamera.transform.right * 0.34f - _fpsCamera.transform.up * 0.22f;
+                    int segs = _grappleLine.positionCount;
+                    for (int i = 0; i < segs; i++)
+                    {
+                        float f = i / (float)(segs - 1);
+                        float droop = f * f * (3.8f + pWhiff * 4.2f);
+                        Vector3 pt = handOrigin + _grappleWhiffDir * (reach * f) + Vector3.down * droop;
+                        _grappleLine.SetPosition(i, pt);
                     }
                 }
             }
@@ -1713,12 +1759,17 @@ namespace IdhHarness
                 ped.Claimed = false;
                 if (ped.HoloVisual != null) ped.HoloVisual.SetActive(true);
             }
-            // Re-lock outer wing gates for the fresh Wave 1 run!
+            // Re-lock & slide shut outer blast doors for the fresh Wave 1 run!
+            Material lockMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(1.0f, 0.36f, 0.14f));
             for (int i = 0; i < _wingGates.Count; i++)
             {
                 _wingGates[i].Unlocked = false;
+                _wingGates[i].OpenProgress = 0f;
                 _wingUnlocked[_wingGates[i].WingIndex] = false;
-                if (_wingGates[i].BarrierVisual != null) _wingGates[i].BarrierVisual.SetActive(true);
+                if (_wingGates[i].LeftLeaf != null) _wingGates[i].LeftLeaf.localPosition = _wingGates[i].LeftClosedLocal;
+                if (_wingGates[i].RightLeaf != null) _wingGates[i].RightLeaf.localPosition = _wingGates[i].RightClosedLocal;
+                if (_wingGates[i].LockBars != null)
+                    foreach (var r in _wingGates[i].LockBars) if (r != null) r.sharedMaterial = lockMat;
             }
 
             _cc.enabled = false;
@@ -2222,16 +2273,28 @@ namespace IdhHarness
 
         private void CreateWingUnlockGate(int wingIndex, string wingName, int cost, Vector3 pos, Vector3 scale)
         {
-            var gateGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            gateGo.name = "WingGate_" + wingName;
-            gateGo.transform.position = pos;
-            gateGo.transform.localScale = scale;
-            gateGo.GetComponent<Renderer>().sharedMaterial = _lockedGateMat;
-            var gateComp = gateGo.AddComponent<IdhWingGate>();
+            // Determine orientation & opening dimensions from the existing gate box spec
+            bool facesX = scale.z > scale.x;
+            float width = facesX ? scale.z : scale.x;
+            float height = scale.y;
+            float yRot = facesX ? 90f : 0f;
+
+            var doorGo = IdhHighFidelityMeshes.CreateArmoredBlastDoor(
+                pos, yRot, width, height, _metalPadMat, _darkMetalMat,
+                out Transform leftLeaf, out Transform rightLeaf, out Renderer[] lockBars);
+            doorGo.name = "BlastDoor_" + wingName;
+
+            var gateComp = doorGo.AddComponent<IdhWingGate>();
             gateComp.WingIndex = wingIndex;
             gateComp.WingName = wingName;
             gateComp.UnlockCost = cost;
-            gateComp.BarrierVisual = gateGo;
+            gateComp.BarrierVisual = doorGo;
+            gateComp.LeftLeaf = leftLeaf;
+            gateComp.RightLeaf = rightLeaf;
+            gateComp.LeftClosedLocal = leftLeaf.localPosition;
+            gateComp.RightClosedLocal = rightLeaf.localPosition;
+            gateComp.SlideDistance = width * 0.46f;
+            gateComp.LockBars = lockBars;
             _wingGates.Add(gateComp);
         }
 
@@ -3468,8 +3531,8 @@ namespace IdhHarness
             Color promptAccent = new Color(0.16f, 0.90f, 1f);
             if (_nearbyGate != null)
             {
-                promptTitle = "[E] UNLOCK " + _nearbyGate.WingName + " (" + _nearbyGate.UnlockCost + " Shards)";
-                promptSub = "Unlock Outer Biome Valley & Exclusive Perks";
+                promptTitle = "[E] OPEN BLAST DOOR — " + _nearbyGate.WingName + " (" + _nearbyGate.UnlockCost + " Shards)";
+                promptSub = "Heavy hydraulic security door · Unlocks room & exclusive upgrades";
                 promptAccent = new Color(1f, 0.78f, 0.24f);
             }
             else if (_nearbyHardpoint != null && _aimedTarget == null)

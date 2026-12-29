@@ -27,17 +27,17 @@ namespace IdhHarness
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
             QualitySettings.antiAliasing = 0; // Handled cleanly by TAA in PostProcessLayer
 
-            // 2. Dramatic Golden-Dusk Sun (calibrated for Linear Color Space — zero overexposure!)
+            // 2. Crisp Well-Lit Alien Sun (bright enough for crystal-clear visibility, angled for rich 3D shadows!)
             Light sun = Object.FindObjectOfType<Light>();
             if (sun == null) sun = new GameObject("FrontierGoldenDuskSun").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.28f;
-            sun.color = new Color(1.00f, 0.80f, 0.60f);
+            sun.intensity = 2.05f;
+            sun.color = new Color(1.00f, 0.92f, 0.80f);
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.84f;
+            sun.shadowStrength = 0.70f;
             sun.shadowBias = 0.035f;
             sun.shadowNormalBias = 0.35f;
-            sun.transform.rotation = Quaternion.Euler(22f, -38f, 0f);
+            sun.transform.rotation = Quaternion.Euler(34f, -38f, 0f);
             RenderSettings.sun = sun;
 
             // Cool Twilight Atmospheric Rim/Bounce Fill (NOTE: never use C# `??` on UnityEngine.Object!)
@@ -46,23 +46,23 @@ namespace IdhHarness
             var fill = fillGo.GetComponent<Light>();
             if (fill == null) fill = fillGo.AddComponent<Light>();
             fill.type = LightType.Directional;
-            fill.intensity = 0.24f;
-            fill.color = new Color(0.36f, 0.56f, 0.88f);
+            fill.intensity = 0.62f;
+            fill.color = new Color(0.54f, 0.72f, 1.00f);
             fill.shadows = LightShadows.None;
-            fillGo.transform.rotation = Quaternion.Euler(18f, 142f, 0f);
+            fillGo.transform.rotation = Quaternion.Euler(26f, 142f, 0f);
 
-            // 3. Linear-Calibrated Alien-Twilight Ambient Environment & Rich Atmospheric Depth Fog!
+            // 3. Bright Readable Linear Ambient Environment & Clean Atmospheric Depth Fog!
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.18f, 0.26f, 0.44f);
-            RenderSettings.ambientEquatorColor = new Color(0.28f, 0.22f, 0.26f);
-            RenderSettings.ambientGroundColor = new Color(0.12f, 0.10f, 0.12f);
-            RenderSettings.ambientIntensity = 0.82f;
-            RenderSettings.reflectionIntensity = 0.72f;
+            RenderSettings.ambientSkyColor = new Color(0.46f, 0.56f, 0.76f);
+            RenderSettings.ambientEquatorColor = new Color(0.50f, 0.44f, 0.48f);
+            RenderSettings.ambientGroundColor = new Color(0.28f, 0.24f, 0.24f);
+            RenderSettings.ambientIntensity = 1.15f;
+            RenderSettings.reflectionIntensity = 0.85f;
 
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.14f, 0.13f, 0.20f);
-            RenderSettings.fogDensity = 0.0082f;
+            RenderSettings.fogColor = new Color(0.30f, 0.32f, 0.42f);
+            RenderSettings.fogDensity = 0.0040f;
 
             // 4. Camera HDR + Unity Post-Processing Stack v2 (ACES + SSAO + HDR Bloom + TAA)
             if (fpsCamera == null) return;
@@ -109,29 +109,29 @@ namespace IdhHarness
                 grading.enabled.Override(true);
                 grading.gradingMode.Override(GradingMode.HighDefinitionRange);
                 grading.tonemapper.Override(Tonemapper.ACES);
-                grading.postExposure.Override(-0.22f);
-                grading.contrast.Override(16f);
-                grading.saturation.Override(8f);
-                grading.temperature.Override(-3f);
+                grading.postExposure.Override(0.35f);
+                grading.contrast.Override(12f);
+                grading.saturation.Override(10f);
+                grading.temperature.Override(-2f);
 
                 var ao = profile.AddSettings<AmbientOcclusion>();
                 ao.enabled.Override(true);
                 ao.mode.Override(AmbientOcclusionMode.MultiScaleVolumetricObscurance);
-                ao.intensity.Override(0.95f);
-                ao.thicknessModifier.Override(1.65f);
-                ao.color.Override(new Color(0.04f, 0.04f, 0.07f));
+                ao.intensity.Override(0.68f);
+                ao.thicknessModifier.Override(1.35f);
+                ao.color.Override(new Color(0.06f, 0.07f, 0.11f));
 
                 var bloom = profile.AddSettings<Bloom>();
                 bloom.enabled.Override(true);
-                bloom.threshold.Override(1.18f);
-                bloom.intensity.Override(2.6f);
-                bloom.diffusion.Override(6.6f);
+                bloom.threshold.Override(1.25f);
+                bloom.intensity.Override(2.1f);
+                bloom.diffusion.Override(6.2f);
                 bloom.softKnee.Override(0.55f);
-                bloom.clamp.Override(6.0f);
+                bloom.clamp.Override(5.5f);
 
                 var vig = profile.AddSettings<Vignette>();
                 vig.enabled.Override(true);
-                vig.intensity.Override(0.24f);
+                vig.intensity.Override(0.16f);
                 vig.smoothness.Override(0.45f);
 
                 var grain = profile.AddSettings<Grain>();

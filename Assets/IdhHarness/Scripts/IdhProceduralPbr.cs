@@ -38,14 +38,14 @@ namespace IdhHarness
         {
             float distFromCenter = Mathf.Sqrt(x * x + z * z);
 
-            // Physically jagged multi-octave alien canyon strata (sharp ridged crags + terraced shelves!)
-            float n1 = Mathf.PerlinNoise(x * 0.022f + 11.3f, z * 0.022f + 7.1f);
-            float ridge = 1f - Mathf.Abs(Mathf.PerlinNoise(x * 0.048f + 27.4f, z * 0.048f + 13.8f) * 2f - 1f);
-            float micro = (Mathf.PerlinNoise(x * 0.14f + 91.2f, z * 0.14f + 5.8f) - 0.50f) * 1.45f;
-            float h = (n1 - 0.45f) * 9.5f + (ridge * ridge - 0.35f) * 4.2f + micro;
+            // Balanced alien canyon terrain: readable open combat sightlines + tactile micro-strata!
+            float n1 = Mathf.PerlinNoise(x * 0.020f + 11.3f, z * 0.020f + 7.1f);
+            float ridge = 1f - Mathf.Abs(Mathf.PerlinNoise(x * 0.046f + 27.4f, z * 0.046f + 13.8f) * 2f - 1f);
+            float micro = (Mathf.PerlinNoise(x * 0.14f + 91.2f, z * 0.14f + 5.8f) - 0.50f) * 0.65f;
+            float h = (n1 - 0.48f) * 4.8f + (ridge * ridge - 0.35f) * 1.9f + micro;
 
-            // TOWERING IMPASSABLE dividing inner canyon cliff wall (r ~ 38..68m, +30m tall!)
-            // Carves ONLY 4 tight canyon archway choke passes (N/E/W/S) — no circumnavigating or jetpacking over!
+            // Sculpted, natural-proportion dividing canyon ridge (r ~ 38..68m, ~13.5m high):
+            // Blocks sightlines & jump-pack hops WITHOUT stretching infinitely or hiding the space skybox!
             if (distFromCenter > 37f && distFromCenter < 69f)
             {
                 float ringT = 1f - Mathf.Abs((distFromCenter - 53f) / 16f);
@@ -53,57 +53,59 @@ namespace IdhHarness
                 float ringSmooth = ringT * ringT * (3f - 2f * ringT);
 
                 float angle = Mathf.Atan2(z, x);
-                float distToCardinal = Mathf.Abs(Mathf.Sin(angle * 2f)); // 0 at N/E/W/S
-                // Tight pass opening (~14m wide pass; cliffs shoot steeply up to +30m on both flanks!)
-                float passMask = Mathf.SmoothStep(0.11f, 0.32f, distToCardinal);
+                float distToCardinal = Mathf.Abs(Mathf.Sin(angle * 2f));
+                float passMask = Mathf.SmoothStep(0.14f, 0.38f, distToCardinal);
 
-                float crag = 0.78f + 0.46f * Mathf.PerlinNoise(x * 0.075f + 5f, z * 0.075f + 14f);
-                h += ringSmooth * passMask * 31.0f * crag;
+                float crag = 0.80f + 0.32f * Mathf.PerlinNoise(x * 0.06f + 5f, z * 0.06f + 14f);
+                h += ringSmooth * passMask * 13.5f * crag;
             }
 
-            // Dividing radial canyon spurs between the 4 outer biome valleys (r = 72..136m)
-            // Walls off Armory (N), Cavern (E), Citadel (W), and Sanctum (S) into distinct enclosed valleys!
+            // Sculpted radial canyon walls separating the 4 outer biome valleys (12.5m high — clean horizon!)
             if (distFromCenter > 70f && distFromCenter < 138f)
             {
                 float angle = Mathf.Atan2(z, x);
-                // Spurs run along the 4 diagonals (45, 135, -135, -45 deg where |sin(2*a)| = 1)
-                float diagMask = Mathf.SmoothStep(0.76f, 0.96f, Mathf.Abs(Mathf.Sin(angle * 2f)));
+                float diagMask = Mathf.SmoothStep(0.74f, 0.96f, Mathf.Abs(Mathf.Sin(angle * 2f)));
                 float radialMask = Mathf.SmoothStep(70f, 84f, distFromCenter);
-                float crag = 0.75f + 0.50f * Mathf.PerlinNoise(x * 0.06f + 19f, z * 0.06f + 31f);
-                h += diagMask * radialMask * 26.0f * crag;
+                float crag = 0.80f + 0.32f * Mathf.PerlinNoise(x * 0.055f + 19f, z * 0.055f + 31f);
+                h += diagMask * radialMask * 12.5f * crag;
             }
 
-            // Towering impassable outer canyon rim cliffs (r > 130m, +46m tall!)
-            if (distFromCenter > 130f)
+            // Natural outer canyon rim mesa (18m high — frames the vista while showcasing the giant ringed planet!)
+            if (distFromCenter > 132f)
             {
-                float rimT = Mathf.Clamp01((distFromCenter - 130f) / 38f);
-                float ridgeNoise = 0.70f + 0.65f * Mathf.PerlinNoise(x * 0.045f + 3f, z * 0.045f + 8f);
-                h += rimT * rimT * 46f * ridgeNoise;
+                float rimT = Mathf.Clamp01((distFromCenter - 132f) / 40f);
+                float ridgeNoise = 0.78f + 0.38f * Mathf.PerlinNoise(x * 0.04f + 3f, z * 0.04f + 8f);
+                h += rimT * rimT * 18.5f * ridgeNoise;
             }
 
             // Smoothly flatten Central Hub Basin (y = 0)
-            float hubBlend = Mathf.Clamp01((distFromCenter - 15.5f) / 10f);
+            float hubBlend = Mathf.Clamp01((distFromCenter - 16.5f) / 11f);
             h *= hubBlend;
 
-            // Tight walkable canyon floors right through the 4 Archway Choke Passes
+            // Smooth walkable canyon floors through the 4 Archway Choke Passes
             for (int a = 0; a < ArchwayPassPositions.Length; a++)
             {
-                h = BlendPlateau(x, z, ArchwayPassPositions[a].x, ArchwayPassPositions[a].z, 7.5f, 14.5f, ArchwayPassPositions[a].y, h);
+                h = BlendPlateau(x, z, ArchwayPassPositions[a].x, ArchwayPassPositions[a].z, 9.5f, 17.5f, ArchwayPassPositions[a].y, h);
             }
 
-            // Flat plateaus for all 10 Outer Sector Outposts (zero floating/see-under pads!)
+            // Flat plateaus for all 10 Outer Sector Outposts
             if (sectorPositions != null)
             {
                 for (int i = 0; i < sectorPositions.Length; i++)
                 {
-                    h = BlendPlateau(x, z, sectorPositions[i].x, sectorPositions[i].z, 10.5f, 19.0f, sectorPositions[i].y, h);
+                    h = BlendPlateau(x, z, sectorPositions[i].x, sectorPositions[i].z, 11.0f, 20.0f, sectorPositions[i].y, h);
                 }
             }
 
-            // Flat canyon floors for all 4 Outer Biome Plazas
+            // Wide flat floors + CLEAN FRONT APPROACHES for all 4 Outer Rooms (ZERO terrain lips blocking doorways!)
             for (int w = 0; w < WingPositions.Length; w++)
             {
-                h = BlendPlateau(x, z, WingPositions[w].x, WingPositions[w].z, 16.0f, 27.0f, WingPositions[w].y, h);
+                Vector3 wp = WingPositions[w];
+                h = BlendPlateau(x, z, wp.x, wp.z, 18.0f, 30.0f, wp.y, h);
+                // Flatten doorway entry apron 16m in front of each building toward the arena center!
+                Vector3 inward = (-new Vector3(wp.x, 0f, wp.z)).normalized;
+                Vector3 apron = wp + inward * 16.5f;
+                h = BlendPlateau(x, z, apron.x, apron.z, 10.5f, 21.0f, wp.y, h);
             }
 
             return h;
@@ -190,9 +192,9 @@ namespace IdhHarness
                 Texture2D spaceTex = CreateDeepSpaceNebulaPanorama(1024, 512);
                 Material skyMat = new Material(panoShader);
                 skyMat.SetTexture("_MainTex", spaceTex);
-                skyMat.SetFloat("_Exposure", 1.10f);
+                skyMat.SetFloat("_Exposure", 1.55f);
                 skyMat.SetFloat("_Rotation", 18f);
-                skyMat.SetColor("_Tint", new Color(0.68f, 0.72f, 0.84f, 1f));
+                skyMat.SetColor("_Tint", new Color(0.84f, 0.88f, 0.98f, 1f));
                 RenderSettings.skybox = skyMat;
                 if (cam != null) cam.clearFlags = CameraClearFlags.Skybox;
                 DynamicGI.UpdateEnvironment();
@@ -254,10 +256,10 @@ namespace IdhHarness
                     float cx = Mathf.Cos(ang) * 1.8f + 4.2f;
                     float cz = Mathf.Sin(ang) * 1.8f + 4.2f;
 
-                    // Deep cosmic obsidian-indigo zenith fading into subtle dusty-amber alien horizon
-                    float horizonBand = Mathf.Exp(-Mathf.Abs(elev - 0.02f) * 7.5f);
-                    Color sky = Color.Lerp(new Color(0.015f, 0.020f, 0.048f), new Color(0.04f, 0.055f, 0.12f), Mathf.Clamp01(1f - Mathf.Abs(elev)));
-                    sky += new Color(0.18f, 0.11f, 0.16f) * horizonBand * 0.72f;
+                    // Luminous cosmic twilight space sky (rich indigo zenith + glowing alien horizon)
+                    float horizonBand = Mathf.Exp(-Mathf.Abs(elev - 0.03f) * 5.2f);
+                    Color sky = Color.Lerp(new Color(0.04f, 0.055f, 0.12f), new Color(0.11f, 0.15f, 0.28f), Mathf.Clamp01(1f - Mathf.Abs(elev)));
+                    sky += new Color(0.38f, 0.26f, 0.34f) * horizonBand * 0.85f;
 
                     // Sweeping galactic Milky Way nebula ribbon tilted across the sky
                     float ribbonCenter = 0.24f + Mathf.Sin(ang + 0.7f) * 0.28f;
@@ -317,10 +319,10 @@ namespace IdhHarness
             {
                 albedo.wrapMode = TextureWrapMode.Repeat;
                 mat.SetTexture("_MainTex", albedo);
-                // Calibrated darker terracotta-basalt tint for Linear Color Space (zero washed-out glare!)
-                mat.color = new Color(0.58f, 0.49f, 0.43f);
+                // Well-lit readable terracotta-slate canyon ground in Linear space
+                mat.color = new Color(0.76f, 0.66f, 0.58f);
             }
-            else mat.color = new Color(0.46f, 0.34f, 0.26f);
+            else mat.color = new Color(0.62f, 0.48f, 0.38f);
 
             if (normal != null)
             {
