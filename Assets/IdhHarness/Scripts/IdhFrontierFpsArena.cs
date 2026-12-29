@@ -283,7 +283,7 @@ namespace IdhHarness
         private float _jetpackFuel = 100f;
         private float _overdriveUntil;
 
-        private int _carriedShards = 150;
+        private int _carriedShards = 0;
         private int _scrapParts;
         private int _score;
         private int _highScore;
@@ -373,7 +373,7 @@ namespace IdhHarness
 
             _bestWave = PlayerPrefs.GetInt(PrefsBestWaveKey, 1);
             _highScore = PlayerPrefs.GetInt(PrefsHighScoreKey, 0);
-            _carriedShards = 150;
+            _carriedShards = 0;
 
             _solidWhiteTex = new Texture2D(1, 1);
             _solidWhiteTex.SetPixel(0, 0, Color.white);
@@ -758,10 +758,10 @@ namespace IdhHarness
 
         private int TurretActionCost(int currentLevel)
         {
-            // Global escalating deploy cost so you CANNOT buy all 6 turrets by Wave 4!
-            if (currentLevel == 0) return 450 + ActiveTurretCount() * 320;
-            if (currentLevel == 1) return 650;
-            return 1250;
+            // Tight escalating deploy cost — forces real build choices before Wave 5 Boss!
+            if (currentLevel == 0) return 650 + ActiveTurretCount() * 450;
+            if (currentLevel == 1) return 850;
+            return 1400;
         }
 
         private static int TurretMaxHpForLevel(int lvl) => lvl == 1 ? 140 : (lvl == 2 ? 230 : 340);
@@ -862,8 +862,9 @@ namespace IdhHarness
             PushFeed("★ BLAST DOOR OPENING — " + gate.WingName);
         }
 
-        // Exponential Pack-a-Punch Overclock Scaling: stops Wave 16 MK-150 spam while keeping high waves pushable!
-        private int WeaponOverclockCost() => Mathf.RoundToInt(280f * Mathf.Pow(1.85f, _weaponMkLevel - 1));
+        // Exponential Pack-a-Punch Overclock Scaling tuned to Wave 5 Boss economy (~2,100 Shards earned Waves 1-4):
+        //  MK2 = 420, MK3 = 777, MK4 = 1,438, MK5 = 2,660
+        private int WeaponOverclockCost() => Mathf.RoundToInt(420f * Mathf.Pow(1.85f, _weaponMkLevel - 1));
         private float WeaponDamageScale() => 1f + (_weaponMkLevel - 1) * 0.34f;
         private float GrenadeDamageScale() => 1f + (_weaponMkLevel - 1) * 0.28f;
 
@@ -914,7 +915,7 @@ namespace IdhHarness
             Color col = _companionDrones.Count == 0 ? new Color(0.18f, 0.94f, 1.0f) : new Color(0.22f, 0.96f, 0.58f);
             var go = IdhHighFidelityMeshes.CreateCompanionDroneVisual(_metalPadMat, _darkMetalMat, col);
             go.transform.position = _playerRoot.position + Vector3.up * 2.4f;
-            _fx.AttachDroneTurbineLoop(go, false);
+            // Companion drones stay whisper-silent while orbiting right beside your ear (no distracting continuous hum!)
             _companionDrones.Add(new CompanionDroneUnit
             {
                 Go = go,
@@ -1087,19 +1088,18 @@ namespace IdhHarness
             _hullHp = Mathf.Min(MaxHull(), _hullHp + 20f);
             if (_reserveAmmo < MaxMagSize()) _reserveAmmo = MaxMagSize();
 
-            // Structured Wave 1-15+ Escalation & Pacing Curve:
-            //  Wave 1:     Ground Robots only (clean grounded intro)
-            //  Wave 2:     Ground Robots + fast smaller Ground Scouts
-            //  Wave 3:     First Aerial Drones (AirStrikers) enter the skies
-            //  Waves 4-6:  First Armored Heavy Ground Mechs (unshielded) introduced
-            //  Waves 7-8:  Shielded Juggernauts deploy with Energy Riot Shields
-            //  Wave 9:     Heavy Aerial Gunships (new drone variety!) enter before the Boss
-            //  Wave 10:    DEDICATED GROUND BOSS FIGHT ("GOLIATH" Colossus, economy-scaled HP + phase waves)
-            //  Wave 11:    Mixed swarm breather
-            //  Wave 12:    DEDICATED AERIAL BOSS FIGHT ("SOVEREIGN" Dreadnought, economy-scaled HP + escorts)
-            //  Wave 13:    Mixed swarm breather
-            //  Wave 14:    Boss + tactical escorts
-            //  Wave 15+:   Full mixed endless horde + Bosses every 2 rounds (multi-boss convergence from Wave 18+!)
+            // Economy-Tuned Wave 1 -> Wave 5 Boss Checkpoint -> Wave 8 Aerial Boss -> Endless Escalation:
+            //  Wave 1 (6 bots, ~277 Shards):       Ground Robots ONLY (cannot breach 350-Shard arch yet!)
+            //  Wave 2 (10 bots, ~707 cum Shards):  Ground Robots + Fast Scouts -> breach 1st Wing + 1st Upgrade!
+            //  Wave 3 (14 bots, ~1,290 cum):       First Aerial Drones enter the skies!
+            //  Wave 4 (17 bots, ~2,100 cum):       First Armored Heavy Mechs (unshielded) — Final prep before Boss!
+            //  Wave 5 (FIRST BOSS CHECKPOINT!):    DEDICATED GOLIATH GROUND BOSS (520 HP + 3 lethal phases — obliterates unupgraded players!)
+            //  Wave 6:                             Shielded Juggernauts deploy with Energy Riot Shields!
+            //  Wave 7:                             Heavy Aerial Gunships debut!
+            //  Wave 8 (SECOND BOSS CHECKPOINT!):   DEDICATED SOVEREIGN AERIAL BOSS (835 HP + interceptor wings!)
+            //  Wave 9:                             Intense mixed vanguard
+            //  Wave 10:                            Boss + tactical escorts
+            //  Wave 11+:                           Full mixed endless horde + Bosses every 2 rounds (Multi-Boss convergence at Wave 14+!)
             string banner;
             bool dedicatedBossWave = false;
 
@@ -1115,57 +1115,52 @@ namespace IdhHarness
             }
             else if (waveNum == 3)
             {
-                EnqueueMixed(5, 4, 4, 0, 0);
-                banner = "WAVE 3 — 13 HOSTILES · EYES UP! AERIAL DRONES INBOUND";
+                EnqueueMixed(5, 4, 5, 0, 0);
+                banner = "WAVE 3 — 14 HOSTILES · EYES UP! AERIAL DRONES INBOUND";
             }
-            else if (waveNum >= 4 && waveNum <= 6)
+            else if (waveNum == 4)
             {
-                int heavies = waveNum - 3; // 1, 2, 3 unshielded armored heavies
-                EnqueueMixed(6, 5 + (waveNum - 4), 4 + (waveNum - 4) * 2, heavies, 0);
-                banner = waveNum == 4
-                    ? "WAVE 4 — HEAVY ARMORED MECH DETECTED!"
-                    : "WAVE " + waveNum + " — " + _waveSpawnQueue.Count + " HOSTILES · HEAVY ASSAULT";
+                EnqueueMixed(5, 5, 5, 2, 0);
+                banner = "WAVE 4 — 17 HOSTILES · HEAVY ARMORED MECHS! UPGRADE BEFORE WAVE 5 BOSS";
             }
-            else if (waveNum == 7 || waveNum == 8)
+            else if (waveNum == 5)
             {
-                EnqueueMixed(6 + (waveNum - 7), 6 + (waveNum - 7), 9 + (waveNum - 7), 4, 0);
-                banner = waveNum == 7
-                    ? "WAVE 7 — SHIELDED JUGGERNAUTS DEPLOYED! FLANK THEIR ENERGY SHIELDS"
-                    : "WAVE 8 — 28 HOSTILES · SHIELDED VANGUARD";
+                _waveSpawnQueue.Enqueue(EnemyKind.GroundBossColossus);
+                dedicatedBossWave = true;
+                banner = "☠ WAVE 5 BOSS CHECKPOINT — GOLIATH COLOSSUS HAS BREACHED THE CANYON!";
             }
-            else if (waveNum == 9)
+            else if (waveNum == 6)
             {
-                EnqueueMixed(6, 6, 10, 4, 4);
-                banner = "WAVE 9 — 30 HOSTILES · HEAVY AERIAL GUNSHIPS INBOUND!";
+                EnqueueMixed(6, 5, 7, 3, 0);
+                banner = "WAVE 6 — 21 HOSTILES · SHIELDED JUGGERNAUTS DEPLOYED!";
+            }
+            else if (waveNum == 7)
+            {
+                EnqueueMixed(6, 6, 8, 3, 3);
+                banner = "WAVE 7 — 26 HOSTILES · HEAVY AERIAL GUNSHIPS INBOUND!";
+            }
+            else if (waveNum == 8)
+            {
+                _waveSpawnQueue.Enqueue(EnemyKind.SectorBoss);
+                dedicatedBossWave = true;
+                banner = "☠ WAVE 8 BOSS CHECKPOINT — SOVEREIGN DREADNOUGHT DESCENDING!";
             }
             else if (waveNum == 10)
             {
                 _waveSpawnQueue.Enqueue(EnemyKind.GroundBossColossus);
-                dedicatedBossWave = true;
-                banner = "☠ WAVE 10 BOSS FIGHT — GOLIATH COLOSSUS HAS ENTERED THE CANYON!";
-            }
-            else if (waveNum == 12)
-            {
-                _waveSpawnQueue.Enqueue(EnemyKind.SectorBoss);
-                dedicatedBossWave = true;
-                banner = "☠ WAVE 12 BOSS FIGHT — SOVEREIGN DREADNOUGHT DESCENDING!";
-            }
-            else if (waveNum == 14)
-            {
-                _waveSpawnQueue.Enqueue(EnemyKind.GroundBossColossus);
                 EnqueueMixed(4, 4, 4, 2, 1);
-                banner = "☠ WAVE 14 — GOLIATH TITAN + ESCORT SQUAD!";
+                banner = "☠ WAVE 10 — GOLIATH TITAN + ESCORT SQUAD!";
             }
             else
             {
-                // Wave 11, 13, and Wave 15+ full endless escalation!
-                int totalEnemies = 22 + waveNum * 2 + (waveNum * waveNum) / 40;
+                // Wave 9, 11, and Wave 12+ full endless escalation!
+                int totalEnemies = 20 + waveNum * 2 + (waveNum * waveNum) / 40;
                 int bossesToSpawn = 0;
-                if (waveNum >= 16 && waveNum % 2 == 0)
-                    bossesToSpawn = waveNum >= 18 ? (2 + (waveNum - 18) / 6) : 1;
+                if (waveNum >= 12 && waveNum % 2 == 0)
+                    bossesToSpawn = waveNum >= 14 ? (2 + (waveNum - 14) / 6) : 1;
 
-                int gunships = Mathf.Clamp(2 + (waveNum - 9) / 2, 2, 8);
-                int juggs = Mathf.Clamp(3 + (waveNum - 7) / 2, 3, 10);
+                int gunships = Mathf.Clamp(2 + (waveNum - 7) / 2, 2, 8);
+                int juggs = Mathf.Clamp(3 + (waveNum - 6) / 2, 3, 10);
                 int rem = Mathf.Max(8, totalEnemies - gunships - juggs - bossesToSpawn);
                 EnqueueMixed(rem / 3, rem / 3, rem - (rem / 3) * 2, juggs, gunships);
 
@@ -1256,7 +1251,7 @@ namespace IdhHarness
             {
                 _inWaveIntermission = true;
                 _intermissionEndsAt = t + WaveIntermissionDuration;
-                int bonus = 90 + _waveNumber * 20;
+                int bonus = 60 + _waveNumber * 25;
                 _carriedShards += bonus;
                 _shieldHp = MaxShield();
                 if (_waveNumber > _bestWave)
@@ -1966,7 +1961,7 @@ namespace IdhHarness
             _isDead = false;
             _waveNumber = 1;
             _score = 0;
-            _carriedShards = 150;
+            _carriedShards = 0;
             _scrapParts = 0;
             _runKills = 0;
             _runCrits = 0;
@@ -2311,9 +2306,9 @@ namespace IdhHarness
             });
 
             IdhHighFidelityMeshes.CreateSatelliteRelayTower(new Vector3(11.5f, 0.05f, 11.5f), Quaternion.Euler(0f, -135f, 0f), _metalPadMat, _darkMetalMat, new Color(0.16f, 0.90f, 1f));
-            SpawnPerkPedestal(new Vector3(-5.5f, 0.25f, 4.5f), PerkKind.MedGel, "MED-GEL DISPENSER", "+65% Hull HP", 80, true, new Color(0.2f, 1f, 0.45f), -1);
-            SpawnPerkPedestal(new Vector3( 5.5f, 0.25f, 4.5f), PerkKind.AmmoSupply, "AMMO REQUISITION", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), -1);
-            SpawnPerkPedestal(new Vector3( 0.0f, 0.25f, 7.2f), PerkKind.CompanionDrone, "WINGMAN COMBAT DRONE", "Autonomous Orbiting Companion (Max 2)", 380, true, new Color(0.18f, 0.96f, 0.86f), -1);
+            SpawnPerkPedestal(new Vector3(-5.5f, 0.25f, 4.5f), PerkKind.MedGel, "MED-GEL DISPENSER", "+65% Hull HP", 120, true, new Color(0.2f, 1f, 0.45f), -1);
+            SpawnPerkPedestal(new Vector3( 5.5f, 0.25f, 4.5f), PerkKind.AmmoSupply, "AMMO REQUISITION", "Refill Full Reserve Ammo", 60, true, new Color(0.18f, 0.88f, 1.0f), -1);
+            SpawnPerkPedestal(new Vector3( 0.0f, 0.25f, 7.2f), PerkKind.CompanionDrone, "WINGMAN COMBAT DRONE", "Autonomous Orbiting Companion (Max 2)", 750, true, new Color(0.18f, 0.96f, 0.86f), -1);
 
             // 6 Grounded Natural Multi-Boulder Cover Clusters inside Central Hub (r=18..24m, skipping N/E/W/S exits!)
             float[] hubClusterAngles = { 38f, 138f, 222f, 315f, 155f, 248f };
@@ -2339,10 +2334,11 @@ namespace IdhHarness
 
             // 4 Interactive Levitating Boulder Rubble Gates sealing the 4 Hub Canyon Exits (COD Zombies progression!)
             // Each starts collapsed on the ground blocking entry; spend Shards with [E] to levitate them into floating arches!
-            SpawnArchDebrisGate(0, "NORTH RUBBLE ARCH", "Crystal Grotto & Armory",    new Vector3(-2f, 0f, 32f),   0f, 100, new Color(0.16f, 0.94f, 1.00f));
-            SpawnArchDebrisGate(1, "WEST RUBBLE ARCH",  "West Fork, Armory & Star",   new Vector3(-32f, 0f, 4f),  90f, 125, new Color(0.98f, 0.48f, 0.16f));
-            SpawnArchDebrisGate(2, "SOUTH RUBBLE ARCH", "Aeon Citadel & Sanctum",     new Vector3( 4f, 0f, -32f),  0f, 150, new Color(0.22f, 0.96f, 0.58f));
-            SpawnArchDebrisGate(3, "EAST RUBBLE ARCH",  "Outpost & Horizon Spire",    new Vector3(32f, 0f,  2f),  90f, 125, new Color(0.20f, 0.80f, 1.00f));
+            // 4 Hub Rubble Arches tuned to kill-path economy (~11-14 kills to breach 1st wing during Wave 2!)
+            SpawnArchDebrisGate(0, "NORTH RUBBLE ARCH", "Crystal Grotto & Armory",    new Vector3(-2f, 0f, 32f),   0f, 350, new Color(0.16f, 0.94f, 1.00f));
+            SpawnArchDebrisGate(1, "WEST RUBBLE ARCH",  "West Fork, Armory & Star",   new Vector3(-32f, 0f, 4f),  90f, 380, new Color(0.98f, 0.48f, 0.16f));
+            SpawnArchDebrisGate(2, "SOUTH RUBBLE ARCH", "Aeon Citadel & Sanctum",     new Vector3( 4f, 0f, -32f),  0f, 420, new Color(0.22f, 0.96f, 0.58f));
+            SpawnArchDebrisGate(3, "EAST RUBBLE ARCH",  "Outpost & Horizon Spire",    new Vector3(32f, 0f,  2f),  90f, 400, new Color(0.20f, 0.80f, 1.00f));
 
             // 6 Strategic Auto-Sentry Turret Hardpoints defending Hub & key canyon junctions!
             SpawnTurretHardpoint("HUB NORTH",     new Vector3( 7.5f, 0f,  24f));
@@ -2544,8 +2540,8 @@ namespace IdhHarness
                 IdhHighFidelityMeshes.CreateAlienFloraCluster(gPos + new Vector3(Mathf.Cos(ca) * 10.5f, 0f, Mathf.Sin(ca) * 10.5f), 1.3f, rGrotto.Accent, 910 + c);
             }
             AddInteriorLight(grotto.transform, new Vector3(0f, 7.5f, 0f), rGrotto.Accent, 38f, 3.8f);
-            SpawnPerkPedestal(gPos + new Vector3(-7.5f, 0.2f, -4.5f), PerkKind.TurboJetpack, "TURBO JETPACK CORE", "High Lift + Fast Grapple", 150, false, rGrotto.Accent, -1);
-            SpawnPerkPedestal(gPos + new Vector3( 7.5f, 0.2f, -4.5f), PerkKind.SpeedBoosters, "KINETIC SPEED BOOSTERS", "+35% Speed + Fast Dash", 140, false, new Color(1f, 0.85f, 0.2f), -1);
+            SpawnPerkPedestal(gPos + new Vector3(-7.5f, 0.2f, -4.5f), PerkKind.TurboJetpack, "TURBO JETPACK CORE", "High Lift + Fast Grapple", 320, false, rGrotto.Accent, -1);
+            SpawnPerkPedestal(gPos + new Vector3( 7.5f, 0.2f, -4.5f), PerkKind.SpeedBoosters, "KINETIC SPEED BOOSTERS", "+35% Speed + Fast Dash", 300, false, new Color(1f, 0.85f, 0.2f), -1);
 
             // 2. NW DIAMOND FORTRESS (-92, 92) — Ironclad Armory (OPEN via NW Loop & West Fork!)
             var rArm = IdhCanyonMapLayout.Rooms[IdhCanyonMapLayout.RoomNwArmory];
@@ -2559,10 +2555,10 @@ namespace IdhHarness
             }
             IdhHighFidelityMeshes.CreateSatelliteRelayTower(aPos + new Vector3(-11f, 0f, 11f), Quaternion.Euler(0f, 135f, 0f), _metalPadMat, _darkMetalMat, rArm.Accent);
             AddInteriorLight(armory.transform, new Vector3(0f, 8.0f, 0f), rArm.Accent, 42f, 3.8f);
-            SpawnPerkPedestal(aPos + new Vector3(-9.5f, 0.2f, -2.5f), PerkKind.RapidPlasma, "RAPID PLASMA BARREL", "Twin Barrels + 2x RPM + 28-Mag", 150, false, rArm.Accent, -1);
-            SpawnPerkPedestal(aPos + new Vector3( 9.5f, 0.2f, -2.5f), PerkKind.ShockwaveRounds, "SHOCKWAVE AoE LAUNCHER", "Under-Barrel AoE Blast Rounds", 220, false, new Color(0.24f, 0.72f, 1.0f), -1);
-            SpawnPerkPedestal(aPos + new Vector3(-5.0f, 0.2f,  9.5f), PerkKind.AmmoSupply, "ARMORY AMMO CRATE", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), -1);
-            SpawnPerkPedestal(aPos + new Vector3( 5.0f, 0.2f,  9.5f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Exponential Scaling: +34% Rifle & +28% Grenade DMG", 280, true, new Color(1.0f, 0.78f, 0.20f), -1);
+            SpawnPerkPedestal(aPos + new Vector3(-9.5f, 0.2f, -2.5f), PerkKind.RapidPlasma, "RAPID PLASMA BARREL", "Twin Barrels + 2x RPM + 28-Mag", 420, false, rArm.Accent, -1);
+            SpawnPerkPedestal(aPos + new Vector3( 9.5f, 0.2f, -2.5f), PerkKind.ShockwaveRounds, "SHOCKWAVE AoE LAUNCHER", "Under-Barrel AoE Blast Rounds", 580, false, new Color(0.24f, 0.72f, 1.0f), -1);
+            SpawnPerkPedestal(aPos + new Vector3(-5.0f, 0.2f,  9.5f), PerkKind.AmmoSupply, "ARMORY AMMO CRATE", "Refill Full Reserve Ammo", 60, true, new Color(0.18f, 0.88f, 1.0f), -1);
+            SpawnPerkPedestal(aPos + new Vector3( 5.0f, 0.2f,  9.5f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Exponential Scaling: +34% Rifle & +28% Grenade DMG", 420, true, new Color(1.0f, 0.78f, 0.20f), -1);
 
             // 3. SW 4-POINT STAR RELAY BASIN (-84, -56) — Open tactical combat clearing!
             var rStar = IdhCanyonMapLayout.Rooms[IdhCanyonMapLayout.RoomSwStar];
@@ -2589,11 +2585,11 @@ namespace IdhHarness
                 CreateSolidBlock(citadel.transform, "CitadelTrim_" + p, pp, new Vector3(1.8f, 5.5f, 0.25f), new Vector3(0f, -pa * Mathf.Rad2Deg, 0f), emeraldGlow);
             }
             AddInteriorLight(citadel.transform, new Vector3(0f, 8.5f, 0f), rCit.Accent, 46f, 4.0f);
-            SpawnPerkPedestal(cPos + new Vector3(-9.5f, 0.2f, -6.5f), PerkKind.ShieldMatrix, "REINFORCED SHIELD MATRIX", "1.5x Max Shield + Fast Regen", 180, false, rCit.Accent, -1);
-            SpawnPerkPedestal(cPos + new Vector3( 9.5f, 0.2f, -6.5f), PerkKind.MedGel, "CITADEL MED-GEL", "+65% Hull HP", 80, true, new Color(0.2f, 1f, 0.5f), -1);
-            SpawnPerkPedestal(cPos + new Vector3(-7.0f, 0.2f, -12.0f), PerkKind.AmmoSupply, "CITADEL AMMO DEPOT", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), -1);
-            SpawnPerkPedestal(cPos + new Vector3( 7.0f, 0.2f, -12.0f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Exponential Scaling: +34% Rifle & +28% Grenade DMG", 280, true, new Color(1.0f, 0.78f, 0.20f), -1);
-            SpawnPerkPedestal(cPos + new Vector3( 0.0f, 0.2f, -14.0f), PerkKind.CompanionDrone, "CITADEL WINGMAN DRONE", "Autonomous Orbiting Companion (Max 2)", 380, true, new Color(0.18f, 0.96f, 0.86f), -1);
+            SpawnPerkPedestal(cPos + new Vector3(-9.5f, 0.2f, -6.5f), PerkKind.ShieldMatrix, "REINFORCED SHIELD MATRIX", "1.5x Max Shield + Fast Regen", 420, false, rCit.Accent, -1);
+            SpawnPerkPedestal(cPos + new Vector3( 9.5f, 0.2f, -6.5f), PerkKind.MedGel, "CITADEL MED-GEL", "+65% Hull HP", 120, true, new Color(0.2f, 1f, 0.5f), -1);
+            SpawnPerkPedestal(cPos + new Vector3(-7.0f, 0.2f, -12.0f), PerkKind.AmmoSupply, "CITADEL AMMO DEPOT", "Refill Full Reserve Ammo", 60, true, new Color(0.18f, 0.88f, 1.0f), -1);
+            SpawnPerkPedestal(cPos + new Vector3( 7.0f, 0.2f, -12.0f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Exponential Scaling: +34% Rifle & +28% Grenade DMG", 420, true, new Color(1.0f, 0.78f, 0.20f), -1);
+            SpawnPerkPedestal(cPos + new Vector3( 0.0f, 0.2f, -14.0f), PerkKind.CompanionDrone, "CITADEL WINGMAN DRONE", "Autonomous Orbiting Companion (Max 2)", 750, true, new Color(0.18f, 0.96f, 0.86f), -1);
 
             // 5. SE HEXAGONAL SANCTUM VAULT (+68, -46) — Dead-End Vault behind Sliding Armored Blast Door (160 Shards)!
             var rHex = IdhCanyonMapLayout.Rooms[IdhCanyonMapLayout.RoomSeHexVault];
@@ -2611,17 +2607,17 @@ namespace IdhHarness
             AddInteriorLight(sanctum.transform, new Vector3(0f, 7.6f, 0f), rHex.Accent, 38f, 4.0f);
             // Sliding Armored Blast Door cleanly perpendicular across Corridor 7 ((36,-64)->(68,-46), yaw = +60.6 deg!)
             Vector3 hexDoorPos = new Vector3(50f, IdhProceduralPbr.SampleTerrainHeight(50f, -56f, _sectorPositions) + 4.4f, -56f);
-            CreateWingUnlockGate(2, rHex.DisplayName, 160, hexDoorPos, new Vector3(14.8f, 9.4f, 0.8f), 60.6f);
-            SpawnPerkPedestal(hPos + new Vector3(4.5f, 0.2f, 4.5f), PerkKind.WeaponOverclock, "SANCTUM OVERCLOCK (MK+)", "Exponential Scaling: +34% Rifle & +28% Grenade DMG", 280, true, new Color(1.0f, 0.78f, 0.20f), 2);
-            SpawnPerkPedestal(hPos + new Vector3(4.5f, 0.2f, -4.5f), PerkKind.MedGel, "SANCTUM MED-GEL", "+65% Hull HP", 80, true, new Color(0.2f, 1f, 0.5f), 2);
+            CreateWingUnlockGate(2, rHex.DisplayName, 550, hexDoorPos, new Vector3(14.8f, 9.4f, 0.8f), 60.6f);
+            SpawnPerkPedestal(hPos + new Vector3(4.5f, 0.2f, 4.5f), PerkKind.WeaponOverclock, "SANCTUM OVERCLOCK (MK+)", "Exponential Scaling: +34% Rifle & +28% Grenade DMG", 420, true, new Color(1.0f, 0.78f, 0.20f), 2);
+            SpawnPerkPedestal(hPos + new Vector3(4.5f, 0.2f, -4.5f), PerkKind.MedGel, "SANCTUM MED-GEL", "+65% Hull HP", 120, true, new Color(0.2f, 1f, 0.5f), 2);
 
             // 6. NE DIAMOND OUTPOST (+76, +62) — Forward Recon Platform (OPEN via East S-Curve Canyon!)
             var rOut = IdhCanyonMapLayout.Rooms[IdhCanyonMapLayout.RoomNeOutpost];
             Vector3 oPos = new Vector3(rOut.Center.x, rOut.FloorY, rOut.Center.y);
             IdhHighFidelityMeshes.CreateSatelliteRelayTower(oPos + new Vector3(-9.5f, 0f, 8.5f), Quaternion.Euler(0f, -135f, 0f), _metalPadMat, _darkMetalMat, rOut.Accent);
-            SpawnPerkPedestal(oPos + new Vector3( 8.5f, 0.2f, -6.5f), PerkKind.AmmoSupply, "OUTPOST AMMO CACHE", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), -1);
+            SpawnPerkPedestal(oPos + new Vector3( 8.5f, 0.2f, -6.5f), PerkKind.AmmoSupply, "OUTPOST AMMO CACHE", "Refill Full Reserve Ammo", 60, true, new Color(0.18f, 0.88f, 1.0f), -1);
 
-            // 7. FAR-NE HORIZON SPIRE (+110, +98) — High-Value Overlook Vault behind Sliding Armored Blast Door (240 Shards)!
+            // 7. FAR-NE HORIZON SPIRE (+110, +98) — High-Value Overlook Vault behind Sliding Armored Blast Door (650 Shards)!
             var rSpire = IdhCanyonMapLayout.Rooms[IdhCanyonMapLayout.RoomNeSpire];
             Vector3 spPos = new Vector3(rSpire.Center.x, rSpire.FloorY, rSpire.Center.y);
             var spire = new GameObject("Room_NeHorizonSpire");
@@ -2629,8 +2625,8 @@ namespace IdhHarness
             AddInteriorLight(spire.transform, new Vector3(0f, 7.2f, 0f), rSpire.Accent, 36f, 4.0f);
             // Sliding Armored Blast Door cleanly perpendicular across Corridor 9 ((76,62)->(110,98), yaw = +43.4 deg!)
             Vector3 spireDoorPos = new Vector3(94f, IdhProceduralPbr.SampleTerrainHeight(94f, 81f, _sectorPositions) + 4.4f, 81f);
-            CreateWingUnlockGate(3, rSpire.DisplayName, 240, spireDoorPos, new Vector3(14.8f, 9.4f, 0.8f), 43.4f);
-            SpawnPerkPedestal(spPos + new Vector3(3.5f, 0.2f, 3.5f), PerkKind.ApexDamageRelic, "APEX OVERCLOCK RELIC", "Gold Overclock Fins + 2x Damage", 280, false, new Color(1f, 0.65f, 0.16f), 3);
+            CreateWingUnlockGate(3, rSpire.DisplayName, 650, spireDoorPos, new Vector3(14.8f, 9.4f, 0.8f), 43.4f);
+            SpawnPerkPedestal(spPos + new Vector3(3.5f, 0.2f, 3.5f), PerkKind.ApexDamageRelic, "APEX OVERCLOCK RELIC", "Gold Overclock Fins + 2x Damage", 680, false, new Color(1f, 0.65f, 0.16f), 3);
         }
 
         private void CreateWingUnlockGate(int wingIndex, string wingName, int cost, Vector3 pos, Vector3 scale, float yRotOverride = -999f)
@@ -2773,12 +2769,13 @@ namespace IdhHarness
             if (kind == EnemyKind.GroundBossColossus) accent = new Color(1.0f, 0.42f, 0.10f);
             if (kind == EnemyKind.GroundJuggernaut) accent = new Color(1.0f, 0.54f, 0.12f);
 
-            float waveHpMult = 1f + (_waveNumber - 1) * 0.24f;
-            // Economy-calibrated Boss HP scaling:
-            //  Wave 10 Ground Goliath (~7,250 cumulative Shards -> MK 4-5 + Rapid/Shockwave ~45 DPS) => 1,100 HP (~30-45s epic fight!)
-            //  Wave 12 Aerial Sovereign (MK 5-6 + Shockwave/Apex ~65 DPS) => 1,450 HP (~30-45s epic fight!)
-            //  Wave 14+ Bosses compound 1.18x per wave past 10 to stay formidable into endgame!
-            float bossWaveScale = Mathf.Pow(1.18f, Mathf.Max(0, _waveNumber - 10));
+            float waveHpMult = 1f + (_waveNumber - 1) * 0.26f;
+            // Economy-calibrated Boss HP Checkpoint Scaling:
+            //  Wave 5 Ground Goliath (~2,100 cum Shards -> MK2 + Rapid/Shockwave ~18-26 DPS, vs unupgraded MK1 ~4.5 DPS!)
+            //    => 520 HP: lethal wall if unupgraded (~115s = obliterated!), tense 22-35s fight if properly geared!
+            //  Wave 8 Aerial Sovereign => 520 * 1.17^3 = 833 HP (~28-40s aerial duel!)
+            //  Wave 10+ Bosses compound 1.17x per wave into endless late-game!
+            float bossWaveScale = Mathf.Pow(1.17f, Mathf.Max(0, _waveNumber - 5));
             float hitRadius;
             float hitCenterY;
             int baseHp;
@@ -2787,18 +2784,18 @@ namespace IdhHarness
             {
                 case EnemyKind.GroundScout: hitRadius = 1.15f; hitCenterY = 0.95f; baseHp = Mathf.RoundToInt(3 * waveHpMult); break;
                 case EnemyKind.GroundRobot: hitRadius = 1.45f; hitCenterY = 1.35f; baseHp = Mathf.RoundToInt(5 * waveHpMult); break;
-                case EnemyKind.GroundJuggernaut: hitRadius = 1.32f; hitCenterY = 1.95f; baseHp = Mathf.RoundToInt((_waveNumber < 7 ? 9 : 12) * waveHpMult); break;
-                case EnemyKind.MiniBossGunship: hitRadius = 2.4f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(14 * waveHpMult); break;
-                case EnemyKind.SectorBoss: hitRadius = 4.2f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(1040f * bossWaveScale); break;
-                case EnemyKind.GroundBossColossus: hitRadius = 4.0f; hitCenterY = 4.0f; baseHp = Mathf.RoundToInt(1100f * bossWaveScale); break;
+                case EnemyKind.GroundJuggernaut: hitRadius = 1.32f; hitCenterY = 1.95f; baseHp = Mathf.RoundToInt((_waveNumber < 6 ? 9 : 13) * waveHpMult); break;
+                case EnemyKind.MiniBossGunship: hitRadius = 2.4f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(15 * waveHpMult); break;
+                case EnemyKind.SectorBoss: hitRadius = 4.2f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(520f * bossWaveScale); break;
+                case EnemyKind.GroundBossColossus: hitRadius = 4.0f; hitCenterY = 4.0f; baseHp = Mathf.RoundToInt(520f * bossWaveScale); break;
                 default: hitRadius = 1.35f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(3 * waveHpMult); break;
             }
 
             var go = IdhHighFidelityMeshes.BuildHighFidelityEnemy(kind, accent, _metalPadMat, _darkMetalMat, out Transform partA, out Transform partB);
             go.name = "Enemy_" + kind + "_" + personality;
 
-            // Waves 4-6 introduce Armored Heavy Ground Mechs WITHOUT Riot Shields; Wave 7+ deploys Energy Riot Shields!
-            if (kind == EnemyKind.GroundJuggernaut && _waveNumber < 7)
+            // Wave 4 introduces Unshielded Armored Heavies; Wave 6+ deploys Energy Riot Shields!
+            if (kind == EnemyKind.GroundJuggernaut && _waveNumber < 6)
             {
                 var shieldComp = go.GetComponentInChildren<IdhEnemyShieldCollider>();
                 if (shieldComp != null) shieldComp.gameObject.SetActive(false);
@@ -3338,46 +3335,56 @@ namespace IdhHarness
 
             if (boss.BossPhase == 1)
             {
-                // Phase 1: Lob 2 Arced Explosive Mortar Shells that explode on ground impact!
-                boss.NextFireTime = t + 2.8f;
+                // Phase 1: Lob 2 Arced Explosive Mortar Shells + 3-bolt Heavy Plasma Burst so standing still is fatal!
+                boss.NextFireTime = t + 2.35f;
                 _fx.PlayEnemyFireAt(boss.transform.position, true);
                 Vector3 mortarMuzzle = boss.transform.position + Vector3.up * 8.2f;
                 for (int m = 0; m < 2; m++)
                 {
                     Vector3 target = _playerRoot.position + new Vector3(UnityEngine.Random.Range(-5f, 5f), 0f, UnityEngine.Random.Range(-5f, 5f));
-                    Vector3 vel = ComputeBallisticVelocity(mortarMuzzle, target, 1.45f, 18.5f);
-                    SpawnDropBomb(mortarMuzzle, vel, 26, 8.0f);
+                    Vector3 vel = ComputeBallisticVelocity(mortarMuzzle, target, 1.35f, 18.5f);
+                    SpawnDropBomb(mortarMuzzle, vel, 28, 8.2f);
+                }
+                Vector3 aim1 = (_playerRoot.position + Vector3.up * 0.4f - (boss.transform.position + Vector3.up * 4.4f)).normalized;
+                for (int b = -1; b <= 1; b++)
+                {
+                    Vector3 spread = Quaternion.Euler(0f, b * 7f, 0f) * aim1;
+                    SpawnBolt(boss.transform.position + Vector3.up * 4.4f, spread * 28f, 18, new Color(1f, 0.46f, 0.14f), 0.70f);
                 }
             }
             else if (boss.BossPhase == 2)
             {
-                // Phase 2: Seismic Ground Shockwave Stomp + Twin Plasma Cannon Salvo!
-                boss.NextFireTime = t + 2.5f;
+                // Phase 2: Lethal Seismic Ground Shockwave Stomp + Twin Heavy Plasma Cannon Salvo!
+                boss.NextFireTime = t + 2.05f;
                 _fx.PlayBossStompAt(boss.transform.position);
                 _fx.PlayEnemyFireAt(boss.transform.position, true);
-                _fx.SpawnShockwave(boss.transform.position, new Color(1f, 0.45f, 0.12f), 22f);
-                if (dist < 20f)
+                _fx.SpawnShockwave(boss.transform.position, new Color(1f, 0.45f, 0.12f), 25f);
+                if (dist < 23f)
                 {
-                    DamagePlayer(18);
-                    _cameraShake = Mathf.Max(_cameraShake, 0.50f);
+                    DamagePlayer(24);
+                    _cameraShake = Mathf.Max(_cameraShake, 0.56f);
                 }
                 Vector3 aim = (_playerRoot.position + Vector3.up * 0.4f - (boss.transform.position + Vector3.up * 4.4f)).normalized;
-                SpawnBolt(boss.transform.position + Vector3.up * 4.4f + boss.transform.right * 2.5f, aim * 26f, 16, new Color(1f, 0.35f, 0.12f), 0.72f);
-                SpawnBolt(boss.transform.position + Vector3.up * 4.4f - boss.transform.right * 2.5f, aim * 26f, 16, new Color(1f, 0.35f, 0.12f), 0.72f);
+                SpawnBolt(boss.transform.position + Vector3.up * 4.4f + boss.transform.right * 2.5f, aim * 30f, 20, new Color(1f, 0.35f, 0.12f), 0.76f);
+                SpawnBolt(boss.transform.position + Vector3.up * 4.4f - boss.transform.right * 2.5f, aim * 30f, 20, new Color(1f, 0.35f, 0.12f), 0.76f);
             }
             else
             {
-                // Phase 3: Overdrive Siege — 3 Cluster Mortars + Dual Gatling Salvo!
-                boss.NextFireTime = t + 2.2f;
+                // Phase 3: Overdrive Siege — 3 Cluster Mortars + 5-Bolt Crimson Plasma Fan!
+                boss.NextFireTime = t + 1.85f;
                 _fx.PlayEnemyFireAt(boss.transform.position, true);
                 Vector3 mortarMuzzle = boss.transform.position + Vector3.up * 8.2f;
                 for (int m = 0; m < 3; m++)
                 {
                     Vector3 target = _playerRoot.position + new Vector3(UnityEngine.Random.Range(-8f, 8f), 0f, UnityEngine.Random.Range(-8f, 8f));
-                    SpawnDropBomb(mortarMuzzle, ComputeBallisticVelocity(mortarMuzzle, target, 1.35f, 18.5f), 24, 7.5f);
+                    SpawnDropBomb(mortarMuzzle, ComputeBallisticVelocity(mortarMuzzle, target, 1.25f, 18.5f), 28, 8.0f);
                 }
                 Vector3 aim = (_playerRoot.position + Vector3.up * 0.4f - (boss.transform.position + Vector3.up * 4.4f)).normalized;
-                SpawnBolt(boss.transform.position + Vector3.up * 4.4f, aim * 29f, 18, new Color(1f, 0.16f, 0.25f), 0.80f);
+                for (int b = -2; b <= 2; b++)
+                {
+                    Vector3 spread = Quaternion.Euler(0f, b * 8f, 0f) * aim;
+                    SpawnBolt(boss.transform.position + Vector3.up * 4.4f, spread * 31f, 20, new Color(1f, 0.14f, 0.24f), 0.78f);
+                }
             }
         }
 
@@ -3707,8 +3714,8 @@ namespace IdhHarness
                 SpawnAmmoDrop(pos, 56);
                 SpawnSyphonOrb(pos + Vector3.right * 1.5f);
                 SpawnScrapPartDrop(pos - Vector3.right * 1.5f, 3);
-                RegisterComboAndRewards(1400, 220);
-                PushFeed("🏆 BOSS VANQUISHED! +220 Shards · +3 Scrap Parts · Full Restore");
+                RegisterComboAndRewards(1600, 350);
+                PushFeed("🏆 BOSS VANQUISHED! +350 Shards · +3 Scrap Parts · Full Restore");
             }
             else if (kind == EnemyKind.MiniBossGunship || kind == EnemyKind.GroundJuggernaut)
             {
@@ -3716,7 +3723,7 @@ namespace IdhHarness
                 if (UnityEngine.Random.value < 0.55f) SpawnAmmoDrop(pos, UnityEngine.Random.Range(22, 36));
                 SpawnSyphonOrb(pos + Vector3.forward * 0.8f);
                 SpawnScrapPartDrop(pos - Vector3.forward * 0.8f, 2);
-                RegisterComboAndRewards(360, 65);
+                RegisterComboAndRewards(420, 85);
             }
             else
             {
@@ -3727,7 +3734,7 @@ namespace IdhHarness
                 if (UnityEngine.Random.value < 0.42f) SpawnScrapPartDrop(pos + Vector3.right * 0.6f, 1);
                 if (killedByCrit || (_hullHp < MaxHull() * 0.78f && UnityEngine.Random.value < 0.35f))
                     SpawnSyphonOrb(pos);
-                RegisterComboAndRewards(140, killedByCrit ? 35 : 25);
+                RegisterComboAndRewards(140, killedByCrit ? 38 : 30);
             }
         }
 
