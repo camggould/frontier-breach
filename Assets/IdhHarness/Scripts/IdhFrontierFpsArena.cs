@@ -325,8 +325,10 @@ namespace IdhHarness
 
         private void Awake()
         {
-            _client = GetComponent<IdhGameClient>() ?? gameObject.AddComponent<IdhGameClient>();
-            _fx = GetComponent<IdhAudioAndVfx>() ?? gameObject.AddComponent<IdhAudioAndVfx>();
+            _client = GetComponent<IdhGameClient>();
+            if (_client == null) _client = gameObject.AddComponent<IdhGameClient>();
+            _fx = GetComponent<IdhAudioAndVfx>();
+            if (_fx == null) _fx = gameObject.AddComponent<IdhAudioAndVfx>();
 
             _bestWave = PlayerPrefs.GetInt(PrefsBestWaveKey, 1);
             _highScore = PlayerPrefs.GetInt(PrefsHighScoreKey, 0);

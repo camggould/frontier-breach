@@ -468,20 +468,21 @@ namespace IdhHarness
         {
             if (_cachedPhRockMat != null) return _cachedPhRockMat;
             Texture2D phDiff = Resources.Load<Texture2D>("PolyHaven/textures/boulder_01_diff_1k");
-            Texture2D phNorm = Resources.Load<Texture2D>("PolyHaven/textures/boulder_01_nor_gl_1k");
+            // Use verified 2K tangent-space rock normal map (avoids EXR float normal-map black shading bugs!)
+            Texture2D rockNorm = Resources.Load<Texture2D>("PBR/cave_normal");
             if (phDiff != null)
             {
                 _cachedPhRockMat = new Material(Shader.Find("Standard"));
                 _cachedPhRockMat.SetTexture("_MainTex", phDiff);
-                _cachedPhRockMat.color = new Color(0.62f, 0.52f, 0.45f);
-                if (phNorm != null)
+                _cachedPhRockMat.color = new Color(0.64f, 0.54f, 0.46f);
+                if (rockNorm != null)
                 {
-                    _cachedPhRockMat.SetTexture("_BumpMap", phNorm);
-                    _cachedPhRockMat.SetFloat("_BumpScale", 1.35f);
+                    _cachedPhRockMat.SetTexture("_BumpMap", rockNorm);
+                    _cachedPhRockMat.SetFloat("_BumpScale", 1.15f);
                     _cachedPhRockMat.EnableKeyword("_NORMALMAP");
                 }
                 _cachedPhRockMat.SetFloat("_Metallic", 0.02f);
-                _cachedPhRockMat.SetFloat("_Glossiness", 0.16f);
+                _cachedPhRockMat.SetFloat("_Glossiness", 0.14f);
                 return _cachedPhRockMat;
             }
             return fallbackMat;
@@ -503,15 +504,23 @@ namespace IdhHarness
 
         private static void NormalizeImportedMeshToScale(GameObject inst, Vector3 targetSize, Material fallbackMat, bool addCollider)
         {
+            // Compute true axis-aligned bounds at identity rotation so rotated parents NEVER distort scale!
+            Quaternion savedRot = inst.transform.localRotation;
+            inst.transform.localRotation = Quaternion.identity;
+            inst.transform.localScale = Vector3.one;
+
             var rends = inst.GetComponentsInChildren<Renderer>();
-            if (rends.Length == 0) return;
+            if (rends.Length == 0) { inst.transform.localRotation = savedRot; return; }
+
             Bounds b = rends[0].bounds;
             for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
-            Vector3 cur = b.size;
-            float sx = cur.x > 0.01f ? targetSize.x / cur.x : 1f;
-            float sy = cur.y > 0.01f ? targetSize.y / cur.y : 1f;
-            float sz = cur.z > 0.01f ? targetSize.z / cur.z : 1f;
-            inst.transform.localScale = Vector3.Scale(inst.transform.localScale, new Vector3(sx, sy, sz));
+
+            // Uniform scale based on largest dimension so rocks/props NEVER stretch or explode to giant size!
+            float maxCur = Mathf.Max(0.1f, Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)));
+            float maxTarget = Mathf.Max(targetSize.x, Mathf.Max(targetSize.y, targetSize.z));
+            float uniformScale = Mathf.Clamp(maxTarget / maxCur, 0.05f, 12.0f);
+            inst.transform.localScale = Vector3.one * uniformScale;
+            inst.transform.localRotation = savedRot;
 
             Material rockPbr = GetPolyHavenRockMaterial(fallbackMat);
             foreach (var r in rends)
@@ -528,6 +537,23 @@ namespace IdhHarness
                     }
                 }
             }
+        }
+
+        private static void FitImportedPropToHeight(GameObject inst, float desiredHeight)
+        {
+            inst.transform.localScale = Vector3.one;
+            var rends = inst.GetComponentsInChildren<Renderer>();
+            if (rends.Length == 0) return;
+            Bounds b = rends[0].bounds;
+            for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
+            float h = Mathf.Max(0.1f, b.size.y);
+            float s = Mathf.Clamp(desiredHeight / h, 0.1f, 8.0f);
+            inst.transform.localScale = Vector3.one * s;
+            // Re-seat bottom of prop cleanly at local y = 0!
+            Bounds bAfter = rends[0].bounds;
+            for (int i = 1; i < rends.Length; i++) bAfter.Encapsulate(rends[i].bounds);
+            float bottomOffset = inst.transform.position.y - bAfter.min.y;
+            inst.transform.position += new Vector3(0f, bottomOffset, 0f);
         }
 
         public static GameObject CreateBeveledPad(string name, Vector3 pos, float radius, float heightScale, Material padMat, Color trimColor)
@@ -590,15 +616,15 @@ namespace IdhHarness
                 AddCustomMesh(rootReal.transform, GetBeveledOctagonPadMesh(), new Vector3(0f, 0.25f, 0f), new Vector3(2.2f, 1.3f, 2.2f), Vector3.zero, darkMat, true);
 
                 var dish = Object.Instantiate(dishPrefab, rootReal.transform);
-                dish.transform.localPosition = new Vector3(0f, 0.45f, 0f);
-                dish.transform.localScale = Vector3.one * 3.8f;
+                dish.transform.localPosition = new Vector3(0f, 0.35f, 0f);
+                FitImportedPropToHeight(dish, 5.8f);
                 IdhProceduralPbr.EnhanceKenneyMaterials(dish, null, null);
                 foreach (var r in dish.GetComponentsInChildren<Renderer>())
                 {
                     if (r.GetComponent<Collider>() == null) r.gameObject.AddComponent<BoxCollider>();
                 }
                 Material beaconGlow = IdhProceduralPbr.CreateCrystalEnergyMaterial(beaconColor);
-                AddDecoPart(rootReal.transform, PrimitiveType.Sphere, new Vector3(0f, 6.2f, 0f), Vector3.one * 0.34f, Vector3.zero, beaconGlow);
+                AddDecoPart(rootReal.transform, PrimitiveType.Sphere, new Vector3(0f, 6.2f, 0f), Vector3.one * 0.30f, Vector3.zero, beaconGlow);
                 return rootReal;
             }
 
@@ -639,7 +665,7 @@ namespace IdhHarness
             {
                 var bld = Object.Instantiate(stationPrefab, root.transform);
                 bld.transform.localPosition = Vector3.zero;
-                bld.transform.localScale = Vector3.one * 3.1f;
+                FitImportedPropToHeight(bld, 4.2f);
                 IdhProceduralPbr.EnhanceKenneyMaterials(bld, null, null);
                 foreach (var r in bld.GetComponentsInChildren<Renderer>())
                     if (r.GetComponent<Collider>() == null) r.gameObject.AddComponent<BoxCollider>();
@@ -656,7 +682,7 @@ namespace IdhHarness
             {
                 var brl = Object.Instantiate(barrelPrefab, root.transform);
                 brl.transform.localPosition = new Vector3(3.4f, 0f, 1.4f);
-                brl.transform.localScale = Vector3.one * 1.4f;
+                FitImportedPropToHeight(brl, 1.25f);
                 Material bMat = GetPolyHavenBarrelMaterial();
                 if (bMat != null)
                     foreach (var r in brl.GetComponentsInChildren<Renderer>()) r.sharedMaterial = bMat;

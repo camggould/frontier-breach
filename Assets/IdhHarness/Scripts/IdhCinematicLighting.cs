@@ -40,9 +40,11 @@ namespace IdhHarness
             sun.transform.rotation = Quaternion.Euler(22f, -38f, 0f);
             RenderSettings.sun = sun;
 
-            // Cool Twilight Atmospheric Rim/Bounce Fill (opposite the sun for realistic 3D depth)
-            var fillGo = GameObject.Find("SkyBounceFillLight") ?? new GameObject("SkyBounceFillLight");
-            var fill = fillGo.GetComponent<Light>() ?? fillGo.AddComponent<Light>();
+            // Cool Twilight Atmospheric Rim/Bounce Fill (NOTE: never use C# `??` on UnityEngine.Object!)
+            var fillGo = GameObject.Find("SkyBounceFillLight");
+            if (fillGo == null) fillGo = new GameObject("SkyBounceFillLight");
+            var fill = fillGo.GetComponent<Light>();
+            if (fill == null) fill = fillGo.AddComponent<Light>();
             fill.type = LightType.Directional;
             fill.intensity = 0.24f;
             fill.color = new Color(0.36f, 0.56f, 0.88f);
@@ -70,7 +72,8 @@ namespace IdhHarness
 
             try
             {
-                var ppLayer = fpsCamera.GetComponent<PostProcessLayer>() ?? fpsCamera.gameObject.AddComponent<PostProcessLayer>();
+                var ppLayer = fpsCamera.GetComponent<PostProcessLayer>();
+                if (ppLayer == null) ppLayer = fpsCamera.gameObject.AddComponent<PostProcessLayer>();
                 ppLayer.volumeTrigger = fpsCamera.transform;
                 ppLayer.volumeLayer = ~0;
                 ppLayer.antialiasingMode = PostProcessLayer.Antialiasing.TemporalAntialiasing;
@@ -93,8 +96,10 @@ namespace IdhHarness
                     ppLayer.Init(resources);
                 }
 
-                var volGo = GameObject.Find("FrontierPostProcessVolume") ?? new GameObject("FrontierPostProcessVolume");
-                var vol = volGo.GetComponent<PostProcessVolume>() ?? volGo.AddComponent<PostProcessVolume>();
+                var volGo = GameObject.Find("FrontierPostProcessVolume");
+                if (volGo == null) volGo = new GameObject("FrontierPostProcessVolume");
+                var vol = volGo.GetComponent<PostProcessVolume>();
+                if (vol == null) vol = volGo.AddComponent<PostProcessVolume>();
                 vol.isGlobal = true;
                 vol.priority = 10f;
 
