@@ -13,89 +13,41 @@ namespace IdhHarness
     /// </summary>
     public static class IdhProceduralPbr
     {
-        public const float WorldHalfSize = 175f;
-        public const int GridResolution = 180;
+        public const float WorldHalfSize = 152f;
+        public const int GridResolution = 210;
 
-        // 4 Explorable Outer Biome Compounds — directly visible down the 4 cardinal sightlines!
+        // Exposed for legacy references — backed directly by IdhCanyonMapLayout!
         public static readonly Vector3[] WingPositions = new Vector3[]
         {
-            new Vector3(0f, 1.2f, 76f),     // North: Ironclad Armory (+1.2m)
-            new Vector3(76f, -0.8f, 0f),    // East:  Bioluminescent Crystal Cavern (-0.8m)
-            new Vector3(-76f, 1.0f, 0f),    // West:  Aeon Citadel (+1.0m)
-            new Vector3(0f, -0.8f, -76f),   // South: Sunken Sanctum (-0.8m)
-        };
-
-        // 4 Grounded Natural Rock Archways framing the entrance to each Biome Compound!
-        public static readonly Vector3[] ArchwayPassPositions = new Vector3[]
-        {
-            new Vector3(0f, 0.6f, 44f),     // North Arch -> Armory
-            new Vector3(44f, -0.4f, 0f),    // East Arch  -> Crystal Cavern
-            new Vector3(-44f, 0.5f, 0f),    // West Arch  -> Aeon Citadel
-            new Vector3(0f, -0.4f, -44f),   // South Arch -> Sunken Sanctum
+            new Vector3(-92f, 1.8f,  92f),  // NW Diamond: Ironclad Armory
+            new Vector3(-46f, 0.6f,  56f),  // NW Circle:  Crystal Grotto
+            new Vector3(-30f, 0.8f, -104f), // S Pentagon: Aeon Citadel
+            new Vector3( 68f, -1.2f, -46f), // SE Hexagon: Sunken Sanctum
         };
 
         public static float SampleTerrainHeight(float x, float z, Vector3[] sectorPositions)
         {
-            float distFromCenter = Mathf.Sqrt(x * x + z * z);
+            // Exact SDF of the interconnected Hub + Corridors + 7 Outer Rooms!
+            float sdf = IdhCanyonMapLayout.EvaluateWalkableSdf(x, z, out float floorY);
 
-            // Clean, natural rolling frontier plateau (ZERO stretched vertical terrain walls or perimeter spikes!)
-            // All tall vertical cover/barriers are built from real 3D boulders & structures with proper 3D UVs!
-            float n1 = Mathf.PerlinNoise(x * 0.018f + 11.3f, z * 0.018f + 7.1f);
-            float n2 = Mathf.PerlinNoise(x * 0.052f + 27.4f, z * 0.052f + 13.8f);
-            float h = (n1 - 0.50f) * 3.8f + (n2 - 0.50f) * 1.1f;
+            // Subtle natural rocky ground undulation inside walkable corridors & rooms
+            float floorNoise = (Mathf.PerlinNoise(x * 0.055f + 17.2f, z * 0.055f + 9.4f) - 0.50f) * 0.65f;
+            float centerFlat = Mathf.SmoothStep(0f, -6f, sdf); // Extra smooth near room centers/corridor spines
+            float h = floorY + floorNoise * (1f - centerFlat * 0.65f);
 
-            // Gentle natural outer mesa rise (MAX +5.5m over 45m — ZERO stretched cliffs, 100% open space horizon!)
-            if (distFromCenter > 125f)
+            if (sdf > 0f)
             {
-                float rimT = Mathf.Clamp01((distFromCenter - 125f) / 48f);
-                float smoothRim = rimT * rimT * (3f - 2f * rimT);
-                h += smoothRim * 5.5f;
-            }
-
-            // Smoothly flatten Central Hub Basin (y = 0)
-            float hubBlend = Mathf.Clamp01((distFromCenter - 16.0f) / 10f);
-            h *= hubBlend;
-
-            // Smooth walkable ground through the 4 Archway Passes
-            for (int a = 0; a < ArchwayPassPositions.Length; a++)
-            {
-                h = BlendPlateau(x, z, ArchwayPassPositions[a].x, ArchwayPassPositions[a].z, 10.0f, 18.0f, ArchwayPassPositions[a].y, h);
-            }
-
-            // Flat plateaus for all Outer Sector Outposts
-            if (sectorPositions != null)
-            {
-                for (int i = 0; i < sectorPositions.Length; i++)
-                {
-                    h = BlendPlateau(x, z, sectorPositions[i].x, sectorPositions[i].z, 10.5f, 19.0f, sectorPositions[i].y, h);
-                }
-            }
-
-            // Wide flat floors + smooth front entry aprons for all 4 Biome Compounds
-            for (int w = 0; w < WingPositions.Length; w++)
-            {
-                Vector3 wp = WingPositions[w];
-                h = BlendPlateau(x, z, wp.x, wp.z, 18.0f, 30.0f, wp.y, h);
-                Vector3 inward = (-new Vector3(wp.x, 0f, wp.z)).normalized;
-                Vector3 apron = wp + inward * 18.0f;
-                h = BlendPlateau(x, z, apron.x, apron.z, 11.0f, 20.0f, wp.y, h);
+                // Natural stepped canyon mesa bank rising over 11m to a FLAT-TOPPED +12.5m plateau!
+                // NEVER stretches infinitely into the sky — keeps the 360-deg space nebula & ringed planet wide open!
+                float bankT = Mathf.Clamp01(sdf / 11.5f);
+                float smoothBank = bankT * bankT * (3f - 2f * bankT);
+                // Subtle natural canyon rock terrace shelf halfway up the mesa bank
+                float terrace = smoothBank + Mathf.Sin(smoothBank * Mathf.PI * 2f) * 0.055f;
+                float mesaTopUndulation = (Mathf.PerlinNoise(x * 0.032f + 4.1f, z * 0.032f + 8.7f) - 0.45f) * 2.8f;
+                h += terrace * (IdhCanyonMapLayout.MesaHeight + mesaTopUndulation);
             }
 
             return h;
-        }
-
-        private static float BlendPlateau(float x, float z, float cx, float cz, float innerR, float outerR, float targetY, float currentH)
-        {
-            float dx = x - cx;
-            float dz = z - cz;
-            float d = Mathf.Sqrt(dx * dx + dz * dz);
-            if (d < outerR)
-            {
-                float t = Mathf.Clamp01((d - innerR) / (outerR - innerR));
-                float smooth = t * t * (3f - 2f * t);
-                return Mathf.Lerp(targetY, currentH, smooth);
-            }
-            return currentH;
         }
 
         public static GameObject CreateSculptedCanyonTerrain(Vector3[] sectorPositions)
