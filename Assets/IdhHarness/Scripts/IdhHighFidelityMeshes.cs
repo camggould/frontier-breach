@@ -772,8 +772,8 @@ namespace IdhHarness
         }
 
         /// <summary>
-        /// Heavy Two-Leaf Sliding Sci-Fi Armored Blast Door (replaces flat translucent red barrier cubes!).
-        /// Slides smoothly open along local X when unlocked!
+        /// Heavy Two-Leaf Sliding Sci-Fi Armored Blast Door embedded into canyon rock abutments (ZERO side gaps!).
+        /// Forward (+Z) aligns perpendicular to the corridor direction; leaves slide cleanly apart along local X.
         /// </summary>
         public static GameObject CreateArmoredBlastDoor(
             Vector3 center,
@@ -782,6 +782,7 @@ namespace IdhHarness
             float height,
             Material metalMat,
             Material darkMat,
+            Material rockMat,
             out Transform leftLeaf,
             out Transform rightLeaf,
             out Renderer[] lockBarRenderers)
@@ -792,29 +793,39 @@ namespace IdhHarness
 
             Material amberLock = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(1.0f, 0.36f, 0.14f));
             float halfW = width * 0.5f;
-            float leafW = halfW - 0.15f;
+            float leafW = halfW - 0.10f;
 
-            // Heavy Reinforced Steel Door Frame (jambs + armored header)
-            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(-halfW - 0.55f, 0f, 0f), new Vector3(1.1f, height + 0.6f, 1.4f), Vector3.zero, metalMat);
-            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3( halfW + 0.55f, 0f, 0f), new Vector3(1.1f, height + 0.6f, 1.4f), Vector3.zero, metalMat);
-            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(0f, height * 0.5f + 0.55f, 0f), new Vector3(width + 2.2f, 1.1f, 1.5f), Vector3.zero, darkMat);
+            // Grounded steel threshold sill + angled bunker jambs + armored overhead bulkhead lintel
+            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(0f, -height * 0.5f - 0.6f, 0f), new Vector3(width + 8f, 1.4f, 3.2f), Vector3.zero, darkMat);
+            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(-halfW - 1.6f, 0f, 0f), new Vector3(3.4f, height + 2.4f, 3.2f), new Vector3(0f, 0f, -4f), darkMat);
+            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3( halfW + 1.6f, 0f, 0f), new Vector3(3.4f, height + 2.4f, 3.2f), new Vector3(0f, 0f,  4f), darkMat);
+            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(0f, height * 0.5f + 1.2f, 0f), new Vector3(width + 7.2f, 2.6f, 3.4f), Vector3.zero, metalMat);
+
+            // Sculpted 3D rock abutments blending both flanks & top seamlessly into the natural canyon mesa walls!
+            if (rockMat != null)
+            {
+                SpawnArchBoulder(root.transform, new Vector3(-halfW - 4.4f, -0.5f, 0f), new Vector3(6.8f, 8.8f, 6.4f), 25f, 0, rockMat, true);
+                SpawnArchBoulder(root.transform, new Vector3( halfW + 4.4f, -0.5f, 0f), new Vector3(6.8f, 8.8f, 6.4f), 165f, 1, rockMat, true);
+                SpawnArchBoulder(root.transform, new Vector3(-halfW - 2.2f, height * 0.5f + 2.2f, 0f), new Vector3(6.2f, 4.6f, 5.4f), 70f, 2, rockMat, true);
+                SpawnArchBoulder(root.transform, new Vector3( halfW + 2.2f, height * 0.5f + 2.2f, 0f), new Vector3(6.2f, 4.6f, 5.4f), 220f, 3, rockMat, true);
+            }
 
             // Left & Right Sliding Armored Steel Leaves
             var lGo = new GameObject("BlastDoorLeft");
             lGo.transform.SetParent(root.transform, false);
             lGo.transform.localPosition = new Vector3(-halfW * 0.5f, 0f, 0f);
-            AddSolidPart(lGo.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(leafW, height, 0.72f), Vector3.zero, darkMat);
-            AddDecoPart(lGo.transform, PrimitiveType.Cube, new Vector3(0f, 0.8f, 0f), new Vector3(leafW * 0.82f, 0.65f, 0.90f), Vector3.zero, metalMat);
-            AddDecoPart(lGo.transform, PrimitiveType.Cube, new Vector3(0f, -1.6f, 0f), new Vector3(leafW * 0.82f, 0.65f, 0.90f), Vector3.zero, metalMat);
-            var barL = AddDecoPart(lGo.transform, PrimitiveType.Cube, new Vector3(leafW * 0.44f, 0f, 0f), new Vector3(0.18f, height * 0.78f, 0.96f), Vector3.zero, amberLock);
+            AddSolidPart(lGo.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(leafW, height, 0.85f), Vector3.zero, darkMat);
+            AddDecoPart(lGo.transform, PrimitiveType.Cube, new Vector3(0f, 1.1f, 0f), new Vector3(leafW * 0.84f, 0.72f, 1.05f), Vector3.zero, metalMat);
+            AddDecoPart(lGo.transform, PrimitiveType.Cube, new Vector3(0f, -1.6f, 0f), new Vector3(leafW * 0.84f, 0.72f, 1.05f), Vector3.zero, metalMat);
+            var barL = AddDecoPart(lGo.transform, PrimitiveType.Cube, new Vector3(leafW * 0.45f, 0f, 0f), new Vector3(0.22f, height * 0.78f, 1.12f), Vector3.zero, amberLock);
 
             var rGo = new GameObject("BlastDoorRight");
             rGo.transform.SetParent(root.transform, false);
             rGo.transform.localPosition = new Vector3( halfW * 0.5f, 0f, 0f);
-            AddSolidPart(rGo.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(leafW, height, 0.72f), Vector3.zero, darkMat);
-            AddDecoPart(rGo.transform, PrimitiveType.Cube, new Vector3(0f, 0.8f, 0f), new Vector3(leafW * 0.82f, 0.65f, 0.90f), Vector3.zero, metalMat);
-            AddDecoPart(rGo.transform, PrimitiveType.Cube, new Vector3(0f, -1.6f, 0f), new Vector3(leafW * 0.82f, 0.65f, 0.90f), Vector3.zero, metalMat);
-            var barR = AddDecoPart(rGo.transform, PrimitiveType.Cube, new Vector3(-leafW * 0.44f, 0f, 0f), new Vector3(0.18f, height * 0.78f, 0.96f), Vector3.zero, amberLock);
+            AddSolidPart(rGo.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(leafW, height, 0.85f), Vector3.zero, darkMat);
+            AddDecoPart(rGo.transform, PrimitiveType.Cube, new Vector3(0f, 1.1f, 0f), new Vector3(leafW * 0.84f, 0.72f, 1.05f), Vector3.zero, metalMat);
+            AddDecoPart(rGo.transform, PrimitiveType.Cube, new Vector3(0f, -1.6f, 0f), new Vector3(leafW * 0.84f, 0.72f, 1.05f), Vector3.zero, metalMat);
+            var barR = AddDecoPart(rGo.transform, PrimitiveType.Cube, new Vector3(-leafW * 0.45f, 0f, 0f), new Vector3(0.22f, height * 0.78f, 1.12f), Vector3.zero, amberLock);
 
             leftLeaf = lGo.transform;
             rightLeaf = rGo.transform;
@@ -1032,10 +1043,13 @@ namespace IdhHarness
                 // Armored Dome Helmet + Glowing Crit Visor
                 AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 2.86f, 0.10f), new Vector3(0.72f, 0.56f, 0.72f), Vector3.zero, plateMat);
                 AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 2.88f, 0.42f), new Vector3(0.52f, 0.18f, 0.18f), Vector3.zero, glowMat);
-                // Heavy Mortar Cannon + Energy Riot Shield
+                // Heavy Mortar Cannon + Physical Energy Riot Shield with its own exact collider hitbox!
                 AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(1.18f, 2.55f, 0.58f), new Vector3(0.36f, 0.92f, 0.36f), new Vector3(90f, 0f, 0f), armorMat);
                 AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(1.18f, 2.55f, 1.45f), Vector3.one * 0.28f, Vector3.zero, glowMat);
-                AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(-0.78f, 1.85f, 1.05f), new Vector3(1.35f, 1.95f, 0.20f), new Vector3(0f, -14f, 0f), energyShieldMat, false);
+                var riotShield = AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(-0.78f, 1.85f, 1.48f), new Vector3(1.26f, 1.95f, 0.24f), new Vector3(0f, -14f, 0f), energyShieldMat, false);
+                var shieldBox = riotShield.AddComponent<BoxCollider>();
+                shieldBox.size = new Vector3(1.10f, 1.25f, 1.10f);
+                riotShield.AddComponent<IdhEnemyShieldCollider>();
 
                 var leftLeg = new GameObject("HeavyLegL"); leftLeg.transform.SetParent(root.transform, false); leftLeg.transform.localPosition = new Vector3(-0.56f, 1.38f, 0f);
                 var rightLeg = new GameObject("HeavyLegR"); rightLeg.transform.SetParent(root.transform, false); rightLeg.transform.localPosition = new Vector3( 0.56f, 1.38f, 0f);

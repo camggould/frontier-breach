@@ -36,12 +36,20 @@ namespace IdhHarness
         SiegeTeleporter     // Aerial Phase 3 (Blink Siege) / Ground Phase 3 (Overdrive Cluster Siege)
     }
 
+    /// <summary>
+    /// Marker component placed strictly on the Juggernaut's physical Energy Riot Shield mesh collider.
+    /// Ensures ONLY shots physically impacting the shield trigger SHIELD BLOCKED — body & head shots always connect!
+    /// </summary>
+    public class IdhEnemyShieldCollider : MonoBehaviour { }
+
     public class IdhEnemyUnit : MonoBehaviour
     {
         public EnemyKind Kind;
         public SwarmPersonality Personality;
         public BossAttackMode BossMode = BossAttackMode.HunterSniper;
         public Vector3 AnchorPos;
+        public Vector3 LastProgressPos;
+        public float LastProgressCheckAt;
         public Vector3 DiveTarget;
         public bool IsDiving;
         public float DiveEndsAt;
@@ -90,6 +98,16 @@ namespace IdhHarness
             Vector3 playerVel,
             Vector3[] sectorPositions)
         {
+            Vector2 selfXZ = new Vector2(unit.transform.position.x, unit.transform.position.z);
+            Vector2 playerXZ = new Vector2(playerPos.x, playerPos.z);
+
+            // Ground units route cleanly through the carved canyon corridor graph when separated from the player by a mesa!
+            if (unit.IsGroundUnit() && !IdhCanyonMapLayout.HasClearCanyonLine(selfXZ, playerXZ))
+            {
+                Vector2 wp = IdhCanyonMapLayout.ComputeCorridorStepTarget(selfXZ, playerXZ);
+                return new Vector3(wp.x, 0f, wp.y);
+            }
+
             Vector3 flatPlayer = new Vector3(playerPos.x, 0f, playerPos.z);
             Vector3 flatSelf = new Vector3(unit.transform.position.x, 0f, unit.transform.position.z);
             Vector3 toPlayer = flatPlayer - flatSelf;
@@ -111,18 +129,17 @@ namespace IdhHarness
 
                 case SwarmPersonality.InkyFlanker:
                     Vector3 perp = Vector3.Cross(Vector3.up, dirToPlayer) * unit.FlankSign;
-                    targetXZ = flatPlayer + perp * 16f - dirToPlayer * 5f;
+                    targetXZ = flatPlayer + perp * 12f - dirToPlayer * 4f;
                     break;
 
                 default: // ClydeSkirmisher
                     if (dist < 13f)
-                        targetXZ = flatSelf - dirToPlayer * 14f + Vector3.Cross(Vector3.up, dirToPlayer) * (unit.FlankSign * 8f);
+                        targetXZ = flatSelf - dirToPlayer * 12f + Vector3.Cross(Vector3.up, dirToPlayer) * (unit.FlankSign * 6f);
                     else
-                        targetXZ = flatPlayer - dirToPlayer * 20f;
+                        targetXZ = flatPlayer - dirToPlayer * 18f;
                     break;
             }
 
-            targetXZ = PushOutsideSafeRadius(targetXZ, Vector3.zero, 13.0f);
             return targetXZ;
         }
 

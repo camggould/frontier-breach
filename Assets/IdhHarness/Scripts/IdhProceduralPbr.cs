@@ -110,16 +110,16 @@ namespace IdhHarness
 
         public static void ApplyHighFidelitySkybox(Camera cam)
         {
-            // 1. Deep-Space Alien Nebula & Starfield Panoramic Skybox
+            // 1. Real 4K UHD NASA SVS Deep Star Map (4096x2048 Milky Way & Gaia starfield), with procedural fallback!
             Shader panoShader = Shader.Find("Skybox/Panoramic");
             if (panoShader != null)
             {
-                Texture2D spaceTex = CreateDeepSpaceNebulaPanorama(1024, 512);
+                Texture2D spaceTex = Resources.Load<Texture2D>("PBR/space_skybox_4k") ?? CreateDeepSpaceNebulaPanorama(1024, 512);
                 Material skyMat = new Material(panoShader);
                 skyMat.SetTexture("_MainTex", spaceTex);
                 skyMat.SetFloat("_Exposure", 1.55f);
-                skyMat.SetFloat("_Rotation", 18f);
-                skyMat.SetColor("_Tint", new Color(0.84f, 0.88f, 0.98f, 1f));
+                skyMat.SetFloat("_Rotation", 24f);
+                skyMat.SetColor("_Tint", new Color(0.86f, 0.90f, 1.00f, 1f));
                 RenderSettings.skybox = skyMat;
                 if (cam != null) cam.clearFlags = CameraClearFlags.Skybox;
                 DynamicGI.UpdateEnvironment();

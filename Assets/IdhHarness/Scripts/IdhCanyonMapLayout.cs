@@ -160,6 +160,167 @@ namespace IdhHarness
         }
 
         /// <summary>
+        /// Computes the smooth outward wall normal `(nx, nz)` of the canyon SDF at `(x, z)`.
+        /// Used for butter-smooth wall sliding (NEVER teleporting 5 feet away from walls!).
+        /// </summary>
+        public static Vector2 ComputeWallNormal(float x, float z)
+        {
+            const float eps = 0.65f;
+            float gx = EvaluateWalkableSdf(x + eps, z, out _) - EvaluateWalkableSdf(x - eps, z, out _);
+            float gz = EvaluateWalkableSdf(x, z + eps, out _) - EvaluateWalkableSdf(x, z - eps, out _);
+            Vector2 g = new Vector2(gx, gz);
+            return g.sqrMagnitude > 0.0001f ? g.normalized : Vector2.zero;
+        }
+
+        /// <summary>
+        /// Gently slides `(x, z)` back to `maxSdf` along the exact SDF normal (millimeter precision — ZERO jitter/teleport!)
+        /// and outputs `wallNormal` so caller can cancel only the velocity component pushing into the wall.
+        /// </summary>
+        public static bool SmoothSlideInsideCanyon(ref Vector2 pos, float maxSdf, out Vector2 wallNormal, out float floorY)
+        {
+            float sdf = EvaluateWalkableSdf(pos.x, pos.y, out floorY);
+            if (sdf <= maxSdf)
+            {
+                wallNormal = Vector2.zero;
+                return false;
+            }
+            wallNormal = ComputeWallNormal(pos.x, pos.y);
+            if (wallNormal.sqrMagnitude > 0.001f)
+            {
+                float penetration = Mathf.Min(sdf - maxSdf, 1.5f);
+                pos -= wallNormal * penetration;
+                return true;
+            }
+            return false;
+        }
+
+        // Waypoint navigation graph over all 8 Rooms + 2 Major Canyon Forks so enemies navigate around mesas cleanly!
+        private static readonly Vector2[] NavNodes = new Vector2[]
+        {
+            new Vector2(   0f,    0f), // 0: Hub
+            new Vector2( -46f,   56f), // 1: NW Grotto
+            new Vector2( -92f,   92f), // 2: NW Armory
+            new Vector2( -84f,  -56f), // 3: SW Star Basin
+            new Vector2( -30f, -104f), // 4: South Pentagon Citadel
+            new Vector2(  68f,  -46f), // 5: SE Hex Sanctum
+            new Vector2(  76f,   62f), // 6: NE Diamond Outpost
+            new Vector2( 110f,   98f), // 7: Far-NE Horizon Spire
+            new Vector2( -72f,    4f), // 8: West Fork Junction
+            new Vector2(   2f,  -70f), // 9: South Fork Junction
+            new Vector2( -10f,   62f), // 10: North Zig-Zag Bend
+            new Vector2(  54f,   28f), // 11: East S-Curve Bend
+        };
+
+        private static readonly int[][] NavNeighbors = new int[][]
+        {
+            new[] { 10, 8, 9, 11 }, // 0: Hub
+            new[] { 10, 2 },        // 1: NW Grotto
+            new[] { 1, 8 },         // 2: NW Armory
+            new[] { 8, 4 },         // 3: SW Star Basin
+            new[] { 3, 9 },         // 4: South Citadel
+            new[] { 9 },            // 5: SE Hex Sanctum
+            new[] { 11, 7 },        // 6: NE Outpost
+            new[] { 6 },            // 7: Far-NE Spire
+            new[] { 0, 2, 3 },      // 8: West Fork
+            new[] { 0, 4, 5 },      // 9: South Fork
+            new[] { 0, 1 },         // 10: North Zig-Zag
+            new[] { 0, 6 },         // 11: East Bend
+        };
+
+        private static int FindNearestNavNode(Vector2 p)
+        {
+            int best = 0;
+            float bestSq = float.MaxValue;
+            for (int i = 0; i < NavNodes.Length; i++)
+            {
+                float sq = (NavNodes[i] - p).sqrMagnitude;
+                if (sq < bestSq) { bestSq = sq; best = i; }
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Checks straight-line corridor walkability between two 2D points (no mesa blocking the middle!).
+        /// </summary>
+        public static bool HasClearCanyonLine(Vector2 a, Vector2 b)
+        {
+            const int samples = 7;
+            for (int i = 1; i < samples; i++)
+            {
+                Vector2 pt = Vector2.Lerp(a, b, i / (float)samples);
+                if (EvaluateWalkableSdf(pt.x, pt.y, out _) > 1.8f) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Fast BFS corridor router: returns the next walkable XZ waypoint guiding an enemy from `fromXZ` to `toXZ`
+        /// cleanly through rooms and canyon paths instead of getting stuck behind mesas!
+        /// </summary>
+        public static Vector2 ComputeCorridorStepTarget(Vector2 fromXZ, Vector2 toXZ)
+        {
+            if ((toXZ - fromXZ).sqrMagnitude < 22f * 22f && HasClearCanyonLine(fromXZ, toXZ))
+                return toXZ;
+
+            int start = FindNearestNavNode(fromXZ);
+            int goal = FindNearestNavNode(toXZ);
+            if (start == goal) return toXZ;
+
+            // BFS from `goal` back to `start` so `parent[start]` is the immediate next node!
+            int n = NavNodes.Length;
+            int[] parent = new int[n];
+            for (int i = 0; i < n; i++) parent[i] = -1;
+            var queue = new System.Collections.Generic.Queue<int>();
+            queue.Enqueue(goal);
+            parent[goal] = goal;
+
+            while (queue.Count > 0)
+            {
+                int cur = queue.Dequeue();
+                if (cur == start) break;
+                int[] nbrs = NavNeighbors[cur];
+                for (int i = 0; i < nbrs.Length; i++)
+                {
+                    int nb = nbrs[i];
+                    if (parent[nb] == -1)
+                    {
+                        parent[nb] = cur;
+                        queue.Enqueue(nb);
+                    }
+                }
+            }
+
+            int nextIdx = parent[start];
+            if (nextIdx >= 0 && nextIdx != start)
+                return NavNodes[nextIdx];
+            return toXZ;
+        }
+
+        /// <summary>
+        /// Picks a smart out-of-sight walkable relocation spot 28-46m from `playerXZ` for the COD-Zombies enemy leash!
+        /// </summary>
+        public static Vector2 FindSmartRelocationSpot(Vector2 playerXZ, Vector2 playerFwdXZ)
+        {
+            int pNode = FindNearestNavNode(playerXZ);
+            int[] nbrs = NavNeighbors[pNode];
+            // Pick an adjacent nav node / corridor mouth 28-48m away (preferring flanking/behind player!)
+            Vector2 best = NavNodes[nbrs[UnityEngine.Random.Range(0, nbrs.Length)]];
+            float bestScore = -999f;
+            for (int i = 0; i < NavNodes.Length; i++)
+            {
+                float d = Vector2.Distance(playerXZ, NavNodes[i]);
+                if (d < 24f || d > 56f) continue;
+                Vector2 dir = (NavNodes[i] - playerXZ).normalized;
+                // Slightly prefer flanking/behind so enemies don't blatantly pop in front of crosshair!
+                float behindBonus = -Vector2.Dot(dir, playerFwdXZ) * 15f;
+                float score = behindBonus - Mathf.Abs(d - 36f) + UnityEngine.Random.Range(-6f, 6f);
+                if (score > bestScore) { bestScore = score; best = NavNodes[i]; }
+            }
+            Vector2 jitter = UnityEngine.Random.insideUnitCircle * 4.5f;
+            return ClampToWalkableNetwork(best + jitter);
+        }
+
+        /// <summary>
         /// Clamps any stray entity position smoothly back onto the walkable room/corridor network.
         /// </summary>
         public static Vector2 ClampToWalkableNetwork(Vector2 p)

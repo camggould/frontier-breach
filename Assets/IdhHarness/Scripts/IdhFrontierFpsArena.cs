@@ -1402,13 +1402,19 @@ namespace IdhHarness
                 _cc.enabled = true;
                 if (_velocity.y < 0f) _velocity.y = 0f;
             }
-            // Keep player cleanly inside the natural carved canyon room & corridor network!
-            if (IdhCanyonMapLayout.EvaluateWalkableSdf(_playerRoot.position.x, _playerRoot.position.z, out float curFloorY) > 2.6f)
+            // Butter-smooth SDF wall-sliding (millimeter penetration push + velocity projection — ZERO 5ft teleport jitter!)
+            Vector2 p2 = new Vector2(_playerRoot.position.x, _playerRoot.position.z);
+            if (IdhCanyonMapLayout.SmoothSlideInsideCanyon(ref p2, 1.8f, out Vector2 wallNorm, out float curFloorY))
             {
-                Vector2 clamped = IdhCanyonMapLayout.ClampToWalkableNetwork(new Vector2(_playerRoot.position.x, _playerRoot.position.z));
                 _cc.enabled = false;
-                _playerRoot.position = new Vector3(clamped.x, Mathf.Max(_playerRoot.position.y, curFloorY + 1.05f), clamped.y);
+                _playerRoot.position = new Vector3(p2.x, _playerRoot.position.y, p2.y);
                 _cc.enabled = true;
+                float pushOut = _velocity.x * wallNorm.x + _velocity.z * wallNorm.y;
+                if (pushOut > 0f)
+                {
+                    _velocity.x -= wallNorm.x * pushOut;
+                    _velocity.z -= wallNorm.y * pushOut;
+                }
             }
             if (_playerRoot.position.y > curFloorY + 12.0f)
             {
@@ -1586,20 +1592,39 @@ namespace IdhHarness
                 else if (_aimedEnemy != null)
                 {
                     _hitmarkerUntil = Time.time + 0.18f;
-                    int baseDmg = (_upgShockwaveRounds ? 2 : 1) * (IsOverdriveActive() ? 2 : 1) * (_upgApexDamage ? 2 : 1);
-                    int scaledDmg = Mathf.Max(1, Mathf.RoundToInt(baseDmg * WeaponDamageScale()));
-                    DamageEnemy(_aimedEnemy, scaledDmg, hit.point, false);
-
-                    if (_upgShockwaveRounds)
+                    bool hitPhysicalShield = hit.collider.GetComponent<IdhEnemyShieldCollider>() != null;
+                    if (hitPhysicalShield)
                     {
-                        _fx.SpawnRealExplosion(hit.point, new Color(0.24f, 0.72f, 1.0f), 4.5f, false);
-                        int splashDmg = Mathf.Max(1, Mathf.RoundToInt(WeaponDamageScale()));
-                        foreach (var other in new List<IdhEnemyUnit>(_enemies))
+                        // Pixel-accurate physical shield block — ONLY hitting the actual Energy Riot Shield blocks!
+                        _fx.SpawnShatterBurst(hit.point, new Color(1f, 0.52f, 0.12f), 12);
+                        _fx.PlayShieldBlockedAt(hit.point);
+                        _damagePopups.Add(new FloatingDamagePopup
                         {
-                            if (other != null && other != _aimedEnemy &&
-                                Vector3.Distance(other.transform.position, hit.point) < 8f)
+                            WorldPos = hit.point + Vector3.up * 0.45f,
+                            Text = "SHIELD BLOCKED",
+                            Color = new Color(1.0f, 0.55f, 0.16f),
+                            BornAt = Time.time,
+                            Duration = 0.85f,
+                            IsCrit = false
+                        });
+                    }
+                    else
+                    {
+                        int baseDmg = (_upgShockwaveRounds ? 2 : 1) * (IsOverdriveActive() ? 2 : 1) * (_upgApexDamage ? 2 : 1);
+                        int scaledDmg = Mathf.Max(1, Mathf.RoundToInt(baseDmg * WeaponDamageScale()));
+                        DamageEnemy(_aimedEnemy, scaledDmg, hit.point, false);
+
+                        if (_upgShockwaveRounds)
+                        {
+                            _fx.SpawnRealExplosion(hit.point, new Color(0.24f, 0.72f, 1.0f), 4.5f, false);
+                            int splashDmg = Mathf.Max(1, Mathf.RoundToInt(WeaponDamageScale()));
+                            foreach (var other in new List<IdhEnemyUnit>(_enemies))
                             {
-                                DamageEnemy(other, splashDmg, other.transform.position, true);
+                                if (other != null && other != _aimedEnemy &&
+                                    Vector3.Distance(other.transform.position, hit.point) < 8f)
+                                {
+                                    DamageEnemy(other, splashDmg, other.transform.position, true);
+                                }
                             }
                         }
                     }
@@ -2254,9 +2279,9 @@ namespace IdhHarness
                 CreateSolidBlock(sanctum.transform, "HexGlow_" + p, pp, new Vector3(1.5f, 5.4f, 0.22f), new Vector3(0f, 45f, 0f), violetGlow);
             }
             AddInteriorLight(sanctum.transform, new Vector3(0f, 7.6f, 0f), rHex.Accent, 38f, 4.0f);
-            // Sliding Armored Blast Door cleanly spanning the narrow SE canyon mouth!
-            Vector3 hexDoorPos = new Vector3(48f, IdhProceduralPbr.SampleTerrainHeight(48f, -57f, _sectorPositions) + 4.4f, -57f);
-            CreateWingUnlockGate(2, rHex.DisplayName, 160, hexDoorPos, new Vector3(14.5f, 9.2f, 0.8f), 61f);
+            // Sliding Armored Blast Door cleanly perpendicular across Corridor 7 ((36,-64)->(68,-46), yaw = +60.6 deg!)
+            Vector3 hexDoorPos = new Vector3(50f, IdhProceduralPbr.SampleTerrainHeight(50f, -56f, _sectorPositions) + 4.4f, -56f);
+            CreateWingUnlockGate(2, rHex.DisplayName, 160, hexDoorPos, new Vector3(14.8f, 9.4f, 0.8f), 60.6f);
             SpawnPerkPedestal(hPos + new Vector3(4.5f, 0.2f, 4.5f), PerkKind.WeaponOverclock, "SANCTUM OVERCLOCK (MK+)", "Exponential Scaling: +34% Rifle & +28% Grenade DMG", 280, true, new Color(1.0f, 0.78f, 0.20f), 2);
             SpawnPerkPedestal(hPos + new Vector3(4.5f, 0.2f, -4.5f), PerkKind.MedGel, "SANCTUM MED-GEL", "+65% Hull HP", 80, true, new Color(0.2f, 1f, 0.5f), 2);
 
@@ -2272,8 +2297,9 @@ namespace IdhHarness
             var spire = new GameObject("Room_NeHorizonSpire");
             spire.transform.position = spPos;
             AddInteriorLight(spire.transform, new Vector3(0f, 7.2f, 0f), rSpire.Accent, 36f, 4.0f);
-            Vector3 spireDoorPos = new Vector3(95f, IdhProceduralPbr.SampleTerrainHeight(95f, 81f, _sectorPositions) + 4.4f, 81f);
-            CreateWingUnlockGate(3, rSpire.DisplayName, 240, spireDoorPos, new Vector3(14.5f, 9.2f, 0.8f), -45f);
+            // Sliding Armored Blast Door cleanly perpendicular across Corridor 9 ((76,62)->(110,98), yaw = +43.4 deg!)
+            Vector3 spireDoorPos = new Vector3(94f, IdhProceduralPbr.SampleTerrainHeight(94f, 81f, _sectorPositions) + 4.4f, 81f);
+            CreateWingUnlockGate(3, rSpire.DisplayName, 240, spireDoorPos, new Vector3(14.8f, 9.4f, 0.8f), 43.4f);
             SpawnPerkPedestal(spPos + new Vector3(3.5f, 0.2f, 3.5f), PerkKind.ApexDamageRelic, "APEX OVERCLOCK RELIC", "Gold Overclock Fins + 2x Damage", 280, false, new Color(1f, 0.65f, 0.16f), 3);
         }
 
@@ -2285,7 +2311,7 @@ namespace IdhHarness
             float yRot = yRotOverride > -900f ? yRotOverride : (facesX ? 90f : 0f);
 
             var doorGo = IdhHighFidelityMeshes.CreateArmoredBlastDoor(
-                pos, yRot, width, height, _metalPadMat, _darkMetalMat,
+                pos, yRot, width, height, _metalPadMat, _darkMetalMat, _caveRockMat,
                 out Transform leftLeaf, out Transform rightLeaf, out Renderer[] lockBars);
             doorGo.name = "BlastDoor_" + wingName;
 
@@ -2425,7 +2451,7 @@ namespace IdhHarness
             {
                 case EnemyKind.GroundScout: hitRadius = 1.15f; hitCenterY = 0.95f; baseHp = Mathf.RoundToInt(3 * waveHpMult); break;
                 case EnemyKind.GroundRobot: hitRadius = 1.45f; hitCenterY = 1.35f; baseHp = Mathf.RoundToInt(5 * waveHpMult); break;
-                case EnemyKind.GroundJuggernaut: hitRadius = 1.90f; hitCenterY = 1.85f; baseHp = Mathf.RoundToInt(10 * waveHpMult); break;
+                case EnemyKind.GroundJuggernaut: hitRadius = 1.32f; hitCenterY = 1.95f; baseHp = Mathf.RoundToInt(10 * waveHpMult); break;
                 case EnemyKind.MiniBossGunship: hitRadius = 2.4f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(12 * waveHpMult); break;
                 case EnemyKind.SectorBoss: hitRadius = 4.2f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(28 * waveHpMult); break;
                 case EnemyKind.GroundBossColossus: hitRadius = 4.0f; hitCenterY = 4.0f; baseHp = Mathf.RoundToInt(34 * waveHpMult); break;
@@ -2456,6 +2482,7 @@ namespace IdhHarness
             unit.NextFireTime = Time.time + UnityEngine.Random.Range(1.6f, 3.2f);
             unit.NextTeleportTime = Time.time + 5f;
             unit.NextVocalTime = Time.time + UnityEngine.Random.Range(3f, 9f);
+            unit.LastProgressCheckAt = Time.time + 4.0f;
 
             if (kind == EnemyKind.SectorBoss)
             {
@@ -2491,6 +2518,7 @@ namespace IdhHarness
                 ? IdhProceduralPbr.SampleTerrainHeight(spawnPos.x, spawnPos.z, _sectorPositions)
                 : unit.HoverHeight;
             go.transform.position = spawnPos;
+            unit.LastProgressPos = spawnPos;
 
             foreach (var r in go.GetComponentsInChildren<Renderer>())
             {
@@ -2669,6 +2697,31 @@ namespace IdhHarness
                 var u = _enemies[i];
                 if (u == null) { _enemies.RemoveAt(i); continue; }
 
+                // COD-Zombies Distance / Stuck Relocation Leash:
+                // Keeps the EXACT same enemy (same Kind, HP, Phase) near the action if you outrun them across the map!
+                float distToPlayer = Vector3.Distance(u.transform.position, _playerRoot.position);
+                bool tooFar = distToPlayer > (u.IsBoss() ? 92f : 72f);
+                bool stuckFar = false;
+                if (t >= u.LastProgressCheckAt)
+                {
+                    if (distToPlayer > 38f && Vector3.Distance(u.transform.position, u.LastProgressPos) < 2.2f)
+                        stuckFar = true;
+                    u.LastProgressPos = u.transform.position;
+                    u.LastProgressCheckAt = t + 4.5f;
+                }
+                if (tooFar || stuckFar)
+                {
+                    Vector2 pXZ = new Vector2(_playerRoot.position.x, _playerRoot.position.z);
+                    Vector2 fXZ = new Vector2(_playerRoot.forward.x, _playerRoot.forward.z).normalized;
+                    Vector2 reloc = IdhCanyonMapLayout.FindSmartRelocationSpot(pXZ, fXZ);
+                    Vector3 newP = EnforceSafeHouseRepulsion(new Vector3(reloc.x, 0f, reloc.y));
+                    newP.y = u.IsGroundUnit()
+                        ? IdhProceduralPbr.SampleTerrainHeight(newP.x, newP.z, _sectorPositions)
+                        : u.HoverHeight;
+                    u.transform.position = newP;
+                    u.LastProgressPos = newP;
+                }
+
                 // Periodic mechanical / vocal audio presence so enemies sound alive!
                 if (t >= u.NextVocalTime)
                 {
@@ -2709,9 +2762,11 @@ namespace IdhHarness
                     nextPos = EnforceSafeHouseRepulsion(nextPos);
                     if (u.IsGroundUnit())
                     {
-                        Vector2 clampedEnemy = IdhCanyonMapLayout.ClampToWalkableNetwork(new Vector2(nextPos.x, nextPos.z));
-                        nextPos.x = clampedEnemy.x;
-                        nextPos.z = clampedEnemy.y;
+                        // Smooth millimeter SDF wall-sliding (NEVER teleports enemies back 5ft!)
+                        Vector2 e2 = new Vector2(nextPos.x, nextPos.z);
+                        IdhCanyonMapLayout.SmoothSlideInsideCanyon(ref e2, 1.4f, out _, out _);
+                        nextPos.x = e2.x;
+                        nextPos.z = e2.y;
                         nextPos.y = IdhProceduralPbr.SampleTerrainHeight(nextPos.x, nextPos.z, _sectorPositions);
                         float strideFreq = u.Kind == EnemyKind.GroundScout ? 14f : (u.Kind == EnemyKind.GroundJuggernaut ? 5.5f : 8.5f);
                         float walkCycle = Mathf.Sin(t * strideFreq + u.Phase) * (u.Kind == EnemyKind.GroundScout ? 18f : 24f);
@@ -3191,27 +3246,6 @@ namespace IdhHarness
                 damage = Mathf.Max(damage + 1, Mathf.RoundToInt(damage * 2.5f));
                 _fx.SpawnShatterBurst(hitPoint, new Color(1f, 0.88f, 0.20f), 12);
                 _fx.PlayCritHit();
-            }
-            else if (unit.Kind == EnemyKind.GroundJuggernaut && !explosiveBypassShield)
-            {
-                // Frontal Energy Riot Shield COMPLETELY BLOCKS bullets (0 damage!) — flank, headshot, or grenade!
-                Vector3 toShooter = (_playerRoot.position - unit.transform.position);
-                toShooter.y = 0f;
-                if (toShooter.sqrMagnitude > 0.01f && Vector3.Dot(unit.transform.forward, toShooter.normalized) > 0.38f)
-                {
-                    _fx.SpawnShatterBurst(hitPoint, new Color(1f, 0.52f, 0.12f), 12);
-                    _fx.PlayShieldBlockedAt(hitPoint);
-                    _damagePopups.Add(new FloatingDamagePopup
-                    {
-                        WorldPos = hitPoint + Vector3.up * 0.55f,
-                        Text = "SHIELD BLOCKED",
-                        Color = new Color(1.0f, 0.55f, 0.16f),
-                        BornAt = Time.time,
-                        Duration = 0.85f,
-                        IsCrit = false
-                    });
-                    return;
-                }
             }
 
             unit.Hp -= damage;
