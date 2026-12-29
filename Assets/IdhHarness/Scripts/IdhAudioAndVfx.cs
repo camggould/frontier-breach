@@ -51,12 +51,12 @@ namespace IdhHarness
         private AudioClip _clipLand;
         private AudioClip _clipUpgrade;
 
-        // Real-world recorded CC0/NASA foley + synthesized tactical clips
-        private AudioClip _clipFootstepA;
-        private AudioClip _clipFootstepB;
-        private AudioClip _clipFootstepC;
-        private AudioClip _clipRifleRealSingle;
-        private AudioClip _clipRifleRealRapid;
+        // Real-world recorded CC0/NASA foley + cinematic music stingers + tactile spatial loops
+        private AudioClip[] _clipFootsteps;
+        private int _lastFootstepIdx = -1;
+        private AudioClip[] _clipRifleShots;
+        private AudioClip[] _clipRifleRapidShots;
+        private int _lastShotIdx = -1;
         private AudioClip _clipHitmarkerTick;
         private AudioClip _clipHitMetalLight;
         private AudioClip _clipHitMetalBoss;
@@ -71,14 +71,16 @@ namespace IdhHarness
         private AudioClip _clipGrenadeBounce;
         private AudioClip _clipWaveStartMusic;
         private AudioClip _clipWaveClearMusic;
+        private AudioClip _clipDoorRevealMusic;
         private AudioClip _clipBossHorn;
         private AudioClip _clipEnemyLaser;
         private AudioClip _clipEnemyHeavyCannon;
-        private AudioClip _clipEnemyMechChirp;
+        private AudioClip _clipDroneTurbineLoop;
+        private AudioClip _clipGeneratorHumLoop;
+        private AudioClip _clipPickupHumLoop;
         private AudioClip _clipBossSiren;
         private AudioClip _clipJetpackLoop;
         private AudioClip _clipAmbientWindLoop;
-        private int _footstepIdx;
 
         private Material _softGlowMat;
         private Material _smokeMat;
@@ -110,20 +112,23 @@ namespace IdhHarness
             _jetpackSource.spatialBlend = 0f;
             _jetpackSource.volume = 0f;
 
-            // Load real-world recorded CC0 / NASA Perseverance foley first, with procedural fallback!
+            // Load real-world recorded CC0 / NASA Perseverance foley + 6 non-repeating gravel footsteps!
             _clipBlaster = LoadOrSynth("Kenney/Sounds/blaster", 680f, 190f, 0.14f, 0.28f);
             _clipRepeater = LoadOrSynth("Kenney/Sounds/blaster_repeater", 920f, 340f, 0.09f, 0.24f);
-            _clipRifleRealSingle = Resources.Load<AudioClip>("RealSfx/rifle_shot_single");
-            _clipRifleRealRapid = Resources.Load<AudioClip>("RealSfx/rifle_shot_rapid");
             _clipEnemyHurt = LoadOrSynth("Kenney/Sounds/enemy_hurt", 320f, 160f, 0.08f, 0.24f);
             _clipEnemyDestroy = LoadOrSynth("Kenney/Sounds/enemy_destroy", 240f, 55f, 0.30f, 0.35f);
             _clipJump = LoadOrSynth("Kenney/Sounds/jump_a", 240f, 540f, 0.14f, 0.20f);
             _clipLand = LoadOrSynth("Kenney/Sounds/land", 140f, 70f, 0.09f, 0.20f);
             _clipUpgrade = LoadOrSynth("Kenney/Sounds/weapon_change", 440f, 880f, 0.22f, 0.25f);
 
-            _clipFootstepA = Resources.Load<AudioClip>("RealSfx/step_gravel_1") ?? SynthFootstep(110f, 1.0f);
-            _clipFootstepB = Resources.Load<AudioClip>("RealSfx/step_gravel_2") ?? SynthFootstep(126f, 0.92f);
-            _clipFootstepC = Resources.Load<AudioClip>("RealSfx/step_gravel_3") ?? SynthFootstep(118f, 0.96f);
+            _clipFootsteps = new AudioClip[6];
+            for (int i = 0; i < 6; i++)
+                _clipFootsteps[i] = Resources.Load<AudioClip>("RealSfx/step_gravel_" + (i + 1)) ?? SynthFootstep(105f + i * 7f, 0.92f + i * 0.03f);
+
+            // 3 punchy close-mic sci-fi pulse carbine variations (tight chest thump + mechanical bolt + plasma crack!)
+            _clipRifleShots = new[] { SynthPunchyPulseCarbine(0, false), SynthPunchyPulseCarbine(1, false), SynthPunchyPulseCarbine(2, false) };
+            _clipRifleRapidShots = new[] { SynthPunchyPulseCarbine(0, true), SynthPunchyPulseCarbine(1, true), SynthPunchyPulseCarbine(2, true) };
+
             _clipHitmarkerTick = SynthTactileHitmarker();
             _clipHitMetalLight = SynthDampedArmorImpact(false);
             _clipHitMetalBoss = SynthDampedArmorImpact(true);
@@ -136,12 +141,18 @@ namespace IdhHarness
             _clipBigExplosion = Resources.Load<AudioClip>("RealSfx/explosion_boom") ?? SynthLayeredExplosion();
             _clipGrenadeThrow = SynthSweep(360f, 180f, 0.14f, 0.22f);
             _clipGrenadeBounce = SynthSweep(920f, 640f, 0.06f, 0.20f);
-            _clipWaveStartMusic = SynthSciFiFanfare(new[] { 146.83f, 220.00f, 293.66f, 369.99f }, 1.65f, false);
-            _clipWaveClearMusic = SynthSciFiFanfare(new[] { 261.63f, 329.63f, 392.00f, 523.25f }, 1.85f, true);
-            _clipBossHorn = SynthBossBrassHorn();
+
+            // Real CC0 Cinematic Music Transition Stingers (with lush orchestral-synth pad fallbacks!)
+            _clipWaveStartMusic = Resources.Load<AudioClip>("RealSfx/music_wave_start") ?? SynthCinematicStinger(false, false);
+            _clipWaveClearMusic = Resources.Load<AudioClip>("RealSfx/music_wave_clear") ?? SynthCinematicStinger(true, false);
+            _clipDoorRevealMusic = Resources.Load<AudioClip>("RealSfx/music_door_reveal") ?? SynthCinematicStinger(true, true);
+            _clipBossHorn = Resources.Load<AudioClip>("RealSfx/music_boss_arrive") ?? SynthBossBrassHorn();
+
             _clipEnemyLaser = SynthEnemyLaser(520f, 150f, 0.16f);
             _clipEnemyHeavyCannon = SynthEnemyHeavyCannon();
-            _clipEnemyMechChirp = SynthMechChirp();
+            _clipDroneTurbineLoop = Resources.Load<AudioClip>("RealSfx/drone_turbine_loop") ?? SynthDroneTurbineWhir();
+            _clipGeneratorHumLoop = SynthFieldGeneratorHum();
+            _clipPickupHumLoop = SynthCrystallinePickupHum();
             _clipBossSiren = SynthBossDiveSiren();
             _clipJetpackLoop = Resources.Load<AudioClip>("RealSfx/jetpack_thrust_loop") ?? SynthNoiseLoop(2.0f, 0.45f, true);
             _clipAmbientWindLoop = Resources.Load<AudioClip>("RealSfx/mars_wind_loop") ?? SynthNoiseLoop(4.0f, 0.22f, false);
@@ -234,31 +245,82 @@ namespace IdhHarness
 
         public void PlayFootstep(bool sprinting)
         {
-            _footstepIdx = (_footstepIdx + 1) % 3;
-            var clip = _footstepIdx == 0 ? _clipFootstepA : (_footstepIdx == 1 ? _clipFootstepB : _clipFootstepC);
+            if (_clipFootsteps == null || _clipFootsteps.Length == 0) return;
+            // Randomized non-repeating shuffle selection across 6 distinct real gravel footsteps!
+            int pick = UnityEngine.Random.Range(0, _clipFootsteps.Length);
+            if (pick == _lastFootstepIdx) pick = (pick + 1 + UnityEngine.Random.Range(0, 3)) % _clipFootsteps.Length;
+            _lastFootstepIdx = pick;
+            var clip = _clipFootsteps[pick];
             if (clip != null)
             {
-                _sfx.pitch = UnityEngine.Random.Range(0.93f, 1.07f);
-                _sfx.PlayOneShot(clip, sprinting ? 0.56f : 0.36f);
+                _sfx.pitch = UnityEngine.Random.Range(0.88f, 1.14f);
+                float vol = (sprinting ? 0.50f : 0.32f) * UnityEngine.Random.Range(0.85f, 1.12f);
+                _sfx.PlayOneShot(clip, vol);
                 _sfx.pitch = 1f;
             }
         }
 
         public void PlayBlaster(bool rapid)
         {
-            // Realistic layered ballistic crack + crisp sci-fi plasma pulse!
-            _sfx.pitch = UnityEngine.Random.Range(0.96f, 1.04f);
-            var realClip = rapid ? _clipRifleRealRapid : _clipRifleRealSingle;
-            if (realClip != null) _sfx.PlayOneShot(realClip, rapid ? 0.46f : 0.58f);
-            var synthClip = rapid ? _clipRepeater : _clipBlaster;
-            if (synthClip != null) _sfx.PlayOneShot(synthClip, rapid ? 0.24f : 0.30f);
+            var bank = rapid ? _clipRifleRapidShots : _clipRifleShots;
+            if (bank == null || bank.Length == 0) return;
+            int idx = UnityEngine.Random.Range(0, bank.Length);
+            if (idx == _lastShotIdx) idx = (idx + 1) % bank.Length;
+            _lastShotIdx = idx;
+            _sfx.pitch = UnityEngine.Random.Range(0.95f, 1.06f);
+            _sfx.PlayOneShot(bank[idx], rapid ? 0.58f : 0.72f);
             _sfx.pitch = 1f;
         }
 
         public void PlayTurretFireAt(Vector3 pos)
         {
-            var clip = _clipRifleRealRapid ?? _clipRepeater;
-            if (clip != null) AudioSource.PlayClipAtPoint(clip, pos, 0.34f);
+            var clip = (_clipRifleRapidShots != null && _clipRifleRapidShots.Length > 0) ? _clipRifleRapidShots[0] : _clipRepeater;
+            if (clip != null) PlaySpatial3D(clip, pos, 0.42f, 6f, 55f);
+        }
+
+        public void AttachDroneTurbineLoop(GameObject droneGo, bool isHeavy)
+        {
+            if (droneGo == null || _clipDroneTurbineLoop == null) return;
+            var src = droneGo.AddComponent<AudioSource>();
+            src.clip = _clipDroneTurbineLoop;
+            src.loop = true;
+            src.spatialBlend = 1.0f;
+            src.rolloffMode = AudioRolloffMode.Logarithmic;
+            src.minDistance = isHeavy ? 8f : 4.5f;
+            src.maxDistance = isHeavy ? 52f : 34f;
+            src.volume = isHeavy ? 0.44f : 0.28f;
+            src.pitch = (isHeavy ? 0.78f : 1.05f) * UnityEngine.Random.Range(0.92f, 1.08f);
+            src.Play();
+        }
+
+        public void AttachGeneratorHumLoop(GameObject genGo)
+        {
+            if (genGo == null || _clipGeneratorHumLoop == null) return;
+            var src = genGo.AddComponent<AudioSource>();
+            src.clip = _clipGeneratorHumLoop;
+            src.loop = true;
+            src.spatialBlend = 1.0f;
+            src.rolloffMode = AudioRolloffMode.Logarithmic;
+            src.minDistance = 4.0f;
+            src.maxDistance = 28.0f;
+            src.volume = 0.36f;
+            src.pitch = UnityEngine.Random.Range(0.94f, 1.06f);
+            src.Play();
+        }
+
+        public void AttachPickupHumLoop(GameObject pickupGo, float pitch = 1.0f)
+        {
+            if (pickupGo == null || _clipPickupHumLoop == null) return;
+            var src = pickupGo.AddComponent<AudioSource>();
+            src.clip = _clipPickupHumLoop;
+            src.loop = true;
+            src.spatialBlend = 1.0f;
+            src.rolloffMode = AudioRolloffMode.Logarithmic;
+            src.minDistance = 1.5f;
+            src.maxDistance = 12.0f;
+            src.volume = 0.22f;
+            src.pitch = pitch;
+            src.Play();
         }
 
         public void PlayEnemyHurt() { if (_clipHitmarkerTick != null) _sfx.PlayOneShot(_clipHitmarkerTick, 0.55f); }
@@ -325,12 +387,14 @@ namespace IdhHarness
 
         public void PlayEnemyVocalAt(Vector3 pos, bool isBoss)
         {
-            var clip = isBoss ? _clipBossSiren : _clipEnemyMechChirp;
-            if (clip != null) AudioSource.PlayClipAtPoint(clip, pos, isBoss ? 0.78f : 0.40f);
+            // Removed annoying beetle-like drone chirps! Regular drones use continuous 3D flight turbine loops;
+            // only Bosses emit dramatic deep warning sirens!
+            if (isBoss && _clipBossSiren != null) PlaySpatial3D(_clipBossSiren, pos, 0.78f, 10f, 75f);
         }
 
-        public void PlayWaveStartMusic() { if (_clipWaveStartMusic != null) _musicSource.PlayOneShot(_clipWaveStartMusic, 0.85f); }
+        public void PlayWaveStartMusic() { if (_clipWaveStartMusic != null) _musicSource.PlayOneShot(_clipWaveStartMusic, 0.90f); }
         public void PlayWaveClearMusic() { if (_clipWaveClearMusic != null) _musicSource.PlayOneShot(_clipWaveClearMusic, 0.95f); }
+        public void PlayDoorRevealMusic() { if (_clipDoorRevealMusic != null) _musicSource.PlayOneShot(_clipDoorRevealMusic, 0.85f); }
         public void PlayBossArrivalMusic() { if (_clipBossHorn != null) _musicSource.PlayOneShot(_clipBossHorn, 1.0f); }
         public void PlayJump() { if (_clipJump != null) _sfx.PlayOneShot(_clipJump, 0.42f); }
         public void PlayLand() { if (_clipLand != null) _sfx.PlayOneShot(_clipLand, 0.36f); }
@@ -575,30 +639,30 @@ namespace IdhHarness
             mmain.duration = 8f;
             mmain.startLifetime = new ParticleSystem.MinMaxCurve(6.0f, 10.0f);
             mmain.startSpeed = new ParticleSystem.MinMaxCurve(0.25f, 0.75f);
-            mmain.startSize = new ParticleSystem.MinMaxCurve(6.5f, 12.5f);
+            mmain.startSize = new ParticleSystem.MinMaxCurve(7.5f, 14.5f);
             mmain.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-            mmain.startColor = new Color(0.68f, 0.76f, 0.88f, 0.24f);
-            mmain.maxParticles = 240;
+            mmain.startColor = new Color(0.72f, 0.80f, 0.92f, 0.38f);
+            mmain.maxParticles = 360;
             mmain.simulationSpace = ParticleSystemSimulationSpace.World;
             var mem = _interactiveFogPs.emission;
-            mem.rateOverTime = 36.0f;
+            mem.rateOverTime = 56.0f;
             var mshape = _interactiveFogPs.shape;
             mshape.shapeType = ParticleSystemShapeType.Box;
-            mshape.scale = new Vector3(62f, 1.4f, 62f);
+            mshape.scale = new Vector3(68f, 1.8f, 68f);
             var mrot = _interactiveFogPs.rotationOverLifetime;
             mrot.enabled = true;
-            mrot.z = new ParticleSystem.MinMaxCurve(-0.28f, 0.28f);
+            mrot.z = new ParticleSystem.MinMaxCurve(-0.30f, 0.30f);
             var mcol = _interactiveFogPs.colorOverLifetime;
             mcol.enabled = true;
             var mgrad = new Gradient();
             mgrad.SetKeys(
-                new[] { new GradientColorKey(new Color(0.70f, 0.78f, 0.90f), 0f), new GradientColorKey(new Color(0.56f, 0.64f, 0.80f), 1f) },
-                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.26f, 0.22f), new GradientAlphaKey(0.22f, 0.75f), new GradientAlphaKey(0f, 1f) });
+                new[] { new GradientColorKey(new Color(0.74f, 0.82f, 0.94f), 0f), new GradientColorKey(new Color(0.58f, 0.68f, 0.84f), 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.40f, 0.22f), new GradientAlphaKey(0.32f, 0.76f), new GradientAlphaKey(0f, 1f) });
             mcol.color = mgrad;
             var mrend = _interactiveFogPs.GetComponent<ParticleSystemRenderer>();
             mrend.sharedMaterial = _hdFogCloudMat;
             mrend.sortMode = ParticleSystemSortMode.Distance;
-            _fogParticles = new ParticleSystem.Particle[260];
+            _fogParticles = new ParticleSystem.Particle[380];
             _interactiveFogPs.Play();
         }
 
@@ -697,6 +761,134 @@ namespace IdhHarness
             tex.SetPixels(px);
             tex.Apply();
             return tex;
+        }
+
+        private static AudioClip SynthPunchyPulseCarbine(int variant, bool rapid)
+        {
+            // Close-mic AAA sci-fi pulse carbine: crisp mechanical bolt snap + 90Hz chest thump
+            // + high-voltage rail discharge + subtle canyon tail! (Zero cheesy arcade laser pew!)
+            const int sr = 44100;
+            float dur = rapid ? 0.16f : 0.24f;
+            int n = Mathf.RoundToInt(sr * dur);
+            float[] data = new float[n];
+            var rng = new System.Random(1200 + variant * 73 + (rapid ? 17 : 0));
+            float lp = 0f, hp = 0f;
+            float pitchShift = 0.96f + variant * 0.04f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += (white - lp) * 0.26f;
+                hp = white - lp;
+                // 1. Crisp 10ms close-mic mechanical breech snap & muzzle crack
+                float crack = hp * Mathf.Exp(-t * 140f) * 0.85f;
+                // 2. Heavy chest-punching ballistic sub-kick (145Hz -> 44Hz)
+                float kickFreq = Mathf.Lerp(148f * pitchShift, 44f, Mathf.Pow(Mathf.Clamp01(t / 0.075f), 0.6f));
+                float kick = Mathf.Sin(2f * Mathf.PI * kickFreq * t) * Mathf.Exp(-t * 32f) * 0.78f;
+                // 3. Tight mid-body punch + subtle sci-fi magnetic coil resonance
+                float body = lp * Mathf.Exp(-t * (rapid ? 24f : 17f)) * 0.52f;
+                float rail = Mathf.Sin(2f * Mathf.PI * (760f * pitchShift) * t) * Mathf.Exp(-t * 68f) * 0.18f;
+                float raw = (crack + kick + body + rail) * 1.15f;
+                data[i] = (float)System.Math.Tanh(raw) * 0.88f;
+            }
+            var c = AudioClip.Create("PulseCarbine_" + variant, n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        private static AudioClip SynthDroneTurbineWhir()
+        {
+            const int sr = 44100;
+            float dur = 1.6f;
+            int n = Mathf.RoundToInt(sr * dur);
+            float[] data = new float[n];
+            var rng = new System.Random(305);
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float bladePulse = 0.72f + 0.28f * Mathf.Sin(2f * Mathf.PI * 26f * t);
+                float whine = Mathf.Sin(2f * Mathf.PI * 290f * t) * 0.26f + Mathf.Sin(2f * Mathf.PI * 580f * t) * 0.14f;
+                float air = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += (air - lp) * 0.12f;
+                data[i] = Mathf.Clamp((whine + lp * 0.45f) * bladePulse * 0.58f, -0.9f, 0.9f);
+            }
+            var c = AudioClip.Create("DroneTurbineWhir", n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        private static AudioClip SynthFieldGeneratorHum()
+        {
+            const int sr = 44100;
+            float dur = 2.0f;
+            int n = Mathf.RoundToInt(sr * dur);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float lfo = 0.86f + 0.14f * Mathf.Sin(2f * Mathf.PI * 1.5f * t);
+                float hum = Mathf.Sin(2f * Mathf.PI * 60f * t) * 0.48f
+                          + Mathf.Sin(2f * Mathf.PI * 120f * t) * 0.26f
+                          + Mathf.Sin(2f * Mathf.PI * 180f * t) * 0.12f
+                          + Mathf.Sin(2f * Mathf.PI * 240f * t) * 0.06f;
+                data[i] = Mathf.Clamp(hum * lfo * 0.65f, -0.9f, 0.9f);
+            }
+            var c = AudioClip.Create("FieldGeneratorHum", n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        private static AudioClip SynthCrystallinePickupHum()
+        {
+            const int sr = 44100;
+            float dur = 2.0f;
+            int n = Mathf.RoundToInt(sr * dur);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float shimmer = 0.70f + 0.30f * Mathf.Sin(2f * Mathf.PI * 2.5f * t);
+                float tone = Mathf.Sin(2f * Mathf.PI * 440f * t) * 0.32f
+                           + Mathf.Sin(2f * Mathf.PI * 659.25f * t) * 0.24f
+                           + Mathf.Sin(2f * Mathf.PI * 880f * t) * 0.16f;
+                data[i] = Mathf.Clamp(tone * shimmer * 0.55f, -0.9f, 0.9f);
+            }
+            var c = AudioClip.Create("CrystallinePickupHum", n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        private static AudioClip SynthCinematicStinger(bool uplifting, bool doorReveal)
+        {
+            // Rich Hans-Zimmer-inspired multi-voice cinematic brass/string swell + sub-bass impact!
+            const int sr = 44100;
+            float dur = doorReveal ? 3.2f : 4.0f;
+            int n = Mathf.RoundToInt(sr * dur);
+            float[] data = new float[n];
+            float[] chord = doorReveal
+                ? new[] { 110f, 164.81f, 220f, 277.18f, 329.63f }      // A major cinematic reveal swell
+                : (uplifting
+                    ? new[] { 130.81f, 196.00f, 261.63f, 329.63f, 392f } // C major triumphant resolution
+                    : new[] { 98.00f, 146.83f, 196.00f, 233.08f, 293.66f }); // G minor dramatic wave start
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float p = t / dur;
+                float swell = Mathf.Clamp01(t / 0.35f) * Mathf.Pow(1f - Mathf.Clamp01((t - 0.8f) / (dur - 0.8f)), 1.6f);
+                // Deep cinematic bass boom on beat 0
+                float boom = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(78f, 38f, Mathf.Clamp01(t / 0.6f)) * t) * Mathf.Exp(-t * 2.8f) * 0.55f;
+                float pad = 0f;
+                for (int k = 0; k < chord.Length; k++)
+                {
+                    float f = chord[k];
+                    pad += (Mathf.Sin(2f * Mathf.PI * f * t) * 0.65f + Mathf.Sin(2f * Mathf.PI * f * 1.004f * t) * 0.35f) * (0.24f / (k * 0.2f + 1f));
+                }
+                data[i] = (float)System.Math.Tanh((boom + pad * swell) * 1.1f) * 0.78f;
+            }
+            var c = AudioClip.Create("CinematicStinger", n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
         }
 
         private static AudioClip SynthTactileHitmarker()

@@ -701,7 +701,7 @@ namespace IdhHarness
             _archUnlocked[ag.ArchIndex] = true;
             if (ag.Blocker != null) ag.Blocker.enabled = false;
             _fx.PlayDoorSlideOpenAt(ag.Center);
-            _fx.PlayPowerup();
+            _fx.PlayDoorRevealMusic();
             _fx.SpawnShockwave(ag.Center + Vector3.up * 1.5f, ag.Accent, 18f);
             _fx.ImpulseGroundFogBlast(ag.Center, 22f, 14f);
             PushFeed("★ " + ag.Name + " CLEARED — Boulders Levitating · Path to " + ag.LeadsTo + " Open!");
@@ -815,6 +815,7 @@ namespace IdhHarness
                 foreach (var r in gate.LockBars) if (r != null) r.sharedMaterial = openMat;
             }
             _fx.PlayDoorSlideOpenAt(gate.transform.position);
+            _fx.PlayDoorRevealMusic();
             _fx.SpawnShockwave(gate.transform.position, new Color(0.2f, 1f, 0.65f), 16f);
             PushFeed("★ BLAST DOOR OPENING — " + gate.WingName);
         }
@@ -871,6 +872,7 @@ namespace IdhHarness
             Color col = _companionDrones.Count == 0 ? new Color(0.18f, 0.94f, 1.0f) : new Color(0.22f, 0.96f, 0.58f);
             var go = IdhHighFidelityMeshes.CreateCompanionDroneVisual(_metalPadMat, _darkMetalMat, col);
             go.transform.position = _playerRoot.position + Vector3.up * 2.4f;
+            _fx.AttachDroneTurbineLoop(go, false);
             _companionDrones.Add(new CompanionDroneUnit
             {
                 Go = go,
@@ -2218,7 +2220,42 @@ namespace IdhHarness
             // 5. Dress all 7 Outer Rooms matching the exact top-down layout!
             BuildRefinedRoomsAndCaves();
 
-            // 6. Natural 3D Poly Haven rock outcrops & glowing alien flora along the sloped canyon walls (`sdf 2.5..7.5m`)!
+            // 6. Humming Sci-Fi Field Power Generators around Hub & outer rooms for rich spatialized world ambience!
+            Vector3[] genSpots = {
+                new Vector3(-13.5f, 0f, -10.5f),
+                new Vector3( 13.5f, 0f, -10.5f),
+                new Vector3(-54.0f, IdhProceduralPbr.SampleTerrainHeight(-54f, 64f, _sectorPositions), 64f),
+                new Vector3(-99.0f, IdhProceduralPbr.SampleTerrainHeight(-99f, 84f, _sectorPositions), 84f),
+                new Vector3(-18.0f, IdhProceduralPbr.SampleTerrainHeight(-18f, -108f, _sectorPositions), -108f),
+                new Vector3( 84.0f, IdhProceduralPbr.SampleTerrainHeight( 84f, 54f, _sectorPositions), 54f)
+            };
+            Color[] genColors = {
+                new Color(0.16f, 0.92f, 1.0f), new Color(1.0f, 0.68f, 0.18f),
+                new Color(0.16f, 0.94f, 1.0f), new Color(0.98f, 0.48f, 0.16f),
+                new Color(0.22f, 0.96f, 0.58f), new Color(0.20f, 0.80f, 1.0f)
+            };
+            for (int g = 0; g < genSpots.Length; g++)
+            {
+                var gen = IdhHighFidelityMeshes.CreateFieldPowerGenerator(genSpots[g], g * 58f, _metalPadMat, _darkMetalMat, genColors[g]);
+                _fx.AttachGeneratorHumLoop(gen);
+            }
+
+            // 7. Lightweight 3D Ground Pebble & Gravel Patches across walkable floors (zero physics cost!)
+            UnityEngine.Random.InitState(515);
+            int pebblesPlaced = 0;
+            for (int pIdx = 0; pIdx < 240 && pebblesPlaced < 120; pIdx++)
+            {
+                float px = UnityEngine.Random.Range(-115f, 115f);
+                float pz = UnityEngine.Random.Range(-115f, 115f);
+                if (IdhCanyonMapLayout.EvaluateWalkableSdf(px, pz, out _) <= -1.2f && (px * px + pz * pz) > 9f * 9f)
+                {
+                    float py = IdhProceduralPbr.SampleTerrainHeight(px, pz, _sectorPositions);
+                    IdhHighFidelityMeshes.CreateGroundPebblePatch(new Vector3(px, py, pz), _caveRockMat, 2000 + pIdx);
+                    pebblesPlaced++;
+                }
+            }
+
+            // 8. Natural 3D Poly Haven rock outcrops & glowing alien flora along the sloped canyon walls (`sdf 2.5..7.5m`)!
             Color[] floraColors = {
                 new Color(0.18f, 0.96f, 0.72f),
                 new Color(0.16f, 0.86f, 1.00f),
@@ -2668,6 +2705,9 @@ namespace IdhHarness
             go.transform.position = spawnPos;
             unit.LastProgressPos = spawnPos;
 
+            if (!unit.IsGroundUnit())
+                _fx.AttachDroneTurbineLoop(go, unit.IsBoss() || kind == EnemyKind.MiniBossGunship);
+
             foreach (var r in go.GetComponentsInChildren<Renderer>())
             {
                 unit.Renderers.Add(r);
@@ -2700,6 +2740,7 @@ namespace IdhHarness
 
             var root = IdhHighFidelityMeshes.CreateAmmoCanisterPickupVisual(_darkMetalMat, new Color(0.18f, 0.92f, 1.0f));
             root.transform.position = dropPos;
+            _fx.AttachPickupHumLoop(root, 1.0f);
 
             _ammoDrops.Add(new AmmoDropPickup
             {
@@ -2716,6 +2757,7 @@ namespace IdhHarness
             Vector3 orbPos = new Vector3(worldPos.x, groundY, worldPos.z);
             var go = IdhHighFidelityMeshes.CreateSyphonHealthOrbVisual(new Color(0.20f, 0.96f, 0.58f));
             go.transform.position = orbPos;
+            _fx.AttachPickupHumLoop(go, 1.25f);
             _syphonOrbs.Add(new SyphonOrbPickup { Go = go, Position = orbPos, ExpireAt = Time.time + 32f });
         }
 
@@ -2758,6 +2800,7 @@ namespace IdhHarness
             Vector3 dropPos = new Vector3(worldPos.x, groundY, worldPos.z);
             var go = IdhHighFidelityMeshes.CreateScrapPartPickupVisual(_metalPadMat, new Color(1.0f, 0.62f, 0.16f));
             go.transform.position = dropPos;
+            _fx.AttachPickupHumLoop(go, 0.85f);
             _scrapPartDrops.Add(new ScrapPartPickup { Go = go, Position = dropPos, Amount = amount, ExpireAt = Time.time + 50f });
         }
 

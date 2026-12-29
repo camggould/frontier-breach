@@ -850,6 +850,56 @@ namespace IdhHarness
             return root;
         }
 
+        /// <summary>
+        /// Industrial Sci-Fi Field Power Generator (paired with a 3D spatialized turbine hum loop for rich world ambience!).
+        /// </summary>
+        public static GameObject CreateFieldPowerGenerator(Vector3 pos, float yRotDeg, Material metalMat, Material darkMat, Color coreCol)
+        {
+            var root = new GameObject("FieldPowerGenerator");
+            root.transform.position = pos;
+            root.transform.rotation = Quaternion.Euler(0f, yRotDeg, 0f);
+            Material glow = IdhProceduralPbr.CreateCrystalEnergyMaterial(coreCol);
+
+            // Anchored octagonal base + armored turbine body + glowing vertical plasma coil core
+            AddCustomMesh(root.transform, GetBeveledOctagonPadMesh(), new Vector3(0f, 0.2f, 0f), new Vector3(1.8f, 1.0f, 1.8f), Vector3.zero, darkMat, true);
+            AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(0f, 1.45f, 0f), new Vector3(2.2f, 2.2f, 2.6f), Vector3.zero, darkMat, true);
+            AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, 2.45f, 0f), new Vector3(0.72f, 0.85f, 0.72f), Vector3.zero, glow);
+            for (int r = 0; r < 3; r++)
+                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, 1.85f + r * 0.55f, 0f), new Vector3(1.12f, 0.09f, 1.12f), Vector3.zero, metalMat);
+            AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(-0.95f, 2.8f, -0.5f), new Vector3(0.22f, 0.9f, 0.22f), Vector3.zero, metalMat);
+            AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3( 0.95f, 2.8f, -0.5f), new Vector3(0.22f, 0.9f, 0.22f), Vector3.zero, metalMat);
+            return root;
+        }
+
+        /// <summary>
+        /// Ultra-lightweight 5-stone ground pebble/gravel scatter cluster (no collider — zero physics cost!).
+        /// Brings the canyon floor physically to life underfoot!
+        /// </summary>
+        public static GameObject CreateGroundPebblePatch(Vector3 pos, Material rockMat, int seed)
+        {
+            var root = new GameObject("GroundPebblePatch");
+            root.transform.position = pos;
+            var rng = new System.Random(seed);
+            for (int i = 0; i < 5; i++)
+            {
+                float a = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float r = 0.25f + (float)rng.NextDouble() * 1.45f;
+                float sx = 0.18f + (float)rng.NextDouble() * 0.36f;
+                float sy = 0.09f + (float)rng.NextDouble() * 0.18f;
+                float sz = 0.18f + (float)rng.NextDouble() * 0.34f;
+                var stone = new GameObject("Pebble_" + i);
+                stone.transform.SetParent(root.transform, false);
+                stone.transform.localPosition = new Vector3(Mathf.Cos(a) * r, sy * 0.25f, Mathf.Sin(a) * r);
+                stone.transform.localRotation = Quaternion.Euler((float)rng.NextDouble() * 25f, (float)rng.NextDouble() * 360f, 0f);
+                stone.transform.localScale = new Vector3(sx, sy, sz);
+                stone.AddComponent<MeshFilter>().sharedMesh = GetSculptedBoulderMesh(i % 4);
+                var mr = stone.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = rockMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            return root;
+        }
+
         public static GameObject CreateTurretWreckVisual(Material darkMat)
         {
             var root = new GameObject("DestroyedTurretWreck");

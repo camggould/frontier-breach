@@ -233,34 +233,47 @@ namespace IdhHarness
 
         public static Material CreateCanyonPbrMaterial()
         {
-            Texture2D albedo = Resources.Load<Texture2D>("PBR/canyon_albedo");
-            Texture2D normal = Resources.Load<Texture2D>("PBR/canyon_normal");
-            Texture2D detailNormal = Resources.Load<Texture2D>("PBR/cave_normal");
+            Texture2D groundAlb = Resources.Load<Texture2D>("PBR/canyon_albedo");
+            Texture2D groundNorm = Resources.Load<Texture2D>("PBR/canyon_normal");
+            Texture2D cliffAlb = Resources.Load<Texture2D>("PBR/cave_albedo");
+            Texture2D cliffNorm = Resources.Load<Texture2D>("PBR/cave_normal");
+
+            // AAA Triplanar Slope-Blended Canyon Shader:
+            // - Flat floors: Dual-scale anti-tiled rocky gravel with macro-entropy breakup
+            // - Sloped walls: Vertical sedimentary cliff rock with ZERO UV stretching!
+            Shader triShader = Shader.Find("IdhHarness/TriplanarCanyonPbr");
+            if (triShader != null)
+            {
+                Material triMat = new Material(triShader);
+                if (groundAlb != null) { groundAlb.wrapMode = TextureWrapMode.Repeat; triMat.SetTexture("_GroundAlbedo", groundAlb); }
+                if (groundNorm != null) { groundNorm.wrapMode = TextureWrapMode.Repeat; triMat.SetTexture("_GroundNormal", groundNorm); }
+                if (cliffAlb != null) { cliffAlb.wrapMode = TextureWrapMode.Repeat; triMat.SetTexture("_CliffAlbedo", cliffAlb); }
+                if (cliffNorm != null) { cliffNorm.wrapMode = TextureWrapMode.Repeat; triMat.SetTexture("_CliffNormal", cliffNorm); }
+                triMat.SetColor("_GroundTint", new Color(0.76f, 0.65f, 0.56f, 1f));
+                triMat.SetColor("_CliffTint", new Color(0.50f, 0.42f, 0.39f, 1f));
+                triMat.SetFloat("_GroundScale", 0.088f);
+                triMat.SetFloat("_CliffScale", 0.072f);
+                triMat.SetFloat("_BumpStrength", 1.95f);
+                triMat.SetFloat("_SlopeThreshold", 0.78f);
+                triMat.SetFloat("_SlopeBlend", 0.16f);
+                triMat.SetFloat("_Glossiness", 0.14f);
+                return triMat;
+            }
 
             Material mat = new Material(Shader.Find("Standard"));
-            if (albedo != null)
+            if (groundAlb != null)
             {
-                albedo.wrapMode = TextureWrapMode.Repeat;
-                mat.SetTexture("_MainTex", albedo);
-                // Well-lit readable terracotta-slate canyon ground in Linear space
+                groundAlb.wrapMode = TextureWrapMode.Repeat;
+                mat.SetTexture("_MainTex", groundAlb);
                 mat.color = new Color(0.76f, 0.66f, 0.58f);
             }
             else mat.color = new Color(0.62f, 0.48f, 0.38f);
-
-            if (normal != null)
+            if (groundNorm != null)
             {
-                normal.wrapMode = TextureWrapMode.Repeat;
-                mat.SetTexture("_BumpMap", normal);
+                groundNorm.wrapMode = TextureWrapMode.Repeat;
+                mat.SetTexture("_BumpMap", groundNorm);
                 mat.SetFloat("_BumpScale", 2.45f);
                 mat.EnableKeyword("_NORMALMAP");
-            }
-            if (detailNormal != null)
-            {
-                detailNormal.wrapMode = TextureWrapMode.Repeat;
-                mat.SetTexture("_DetailNormalMap", detailNormal);
-                mat.SetTextureScale("_DetailAlbedoMap", new Vector2(5.5f, 5.5f));
-                mat.SetFloat("_DetailNormalMapScale", 1.25f);
-                mat.EnableKeyword("_DETAIL_MULX2");
             }
             mat.SetFloat("_Metallic", 0.02f);
             mat.SetFloat("_Glossiness", 0.12f);
