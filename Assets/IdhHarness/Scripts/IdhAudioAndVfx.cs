@@ -556,7 +556,7 @@ namespace IdhHarness
 
             var mistGo = new GameObject("CanyonGroundMist");
             mistGo.transform.SetParent(playerRoot, false);
-            mistGo.transform.localPosition = new Vector3(0f, -0.3f, 8f);
+            mistGo.transform.localPosition = new Vector3(0f, -0.55f, 6f);
             var mps = mistGo.AddComponent<ParticleSystem>();
             mps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var mmain = mps.main;
@@ -564,27 +564,27 @@ namespace IdhHarness
             mmain.loop = true;
             mmain.duration = 8f;
             mmain.startLifetime = new ParticleSystem.MinMaxCurve(6.5f, 10.5f);
-            mmain.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 1.6f);
-            mmain.startSize = new ParticleSystem.MinMaxCurve(8.0f, 15.0f);
-            mmain.startColor = new Color(0.22f, 0.24f, 0.36f, 0.14f);
-            mmain.maxParticles = 46;
+            mmain.startSpeed = new ParticleSystem.MinMaxCurve(0.8f, 1.8f);
+            mmain.startSize = new ParticleSystem.MinMaxCurve(10.0f, 18.0f);
+            mmain.startColor = new Color(0.62f, 0.66f, 0.76f, 0.14f);
+            mmain.maxParticles = 95;
             mmain.simulationSpace = ParticleSystemSimulationSpace.World;
             var mem = mps.emission;
-            mem.rateOverTime = 6.5f;
+            mem.rateOverTime = 14.0f;
             var mshape = mps.shape;
             mshape.shapeType = ParticleSystemShapeType.Box;
-            mshape.scale = new Vector3(72f, 2.4f, 72f);
+            mshape.scale = new Vector3(84f, 1.6f, 84f);
             var mvel = mps.velocityOverLifetime;
             mvel.enabled = true;
             mvel.x = new ParticleSystem.MinMaxCurve(1.4f, 2.8f);
-            mvel.y = new ParticleSystem.MinMaxCurve(-0.08f, 0.12f);
+            mvel.y = new ParticleSystem.MinMaxCurve(-0.04f, 0.08f);
             mvel.z = new ParticleSystem.MinMaxCurve(0.4f, 1.2f);
             var mcol = mps.colorOverLifetime;
             mcol.enabled = true;
             var mgrad = new Gradient();
             mgrad.SetKeys(
-                new[] { new GradientColorKey(new Color(0.28f, 0.26f, 0.40f), 0f), new GradientColorKey(new Color(0.18f, 0.22f, 0.34f), 1f) },
-                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.16f, 0.3f), new GradientAlphaKey(0.13f, 0.7f), new GradientAlphaKey(0f, 1f) });
+                new[] { new GradientColorKey(new Color(0.60f, 0.64f, 0.76f), 0f), new GradientColorKey(new Color(0.52f, 0.56f, 0.68f), 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.16f, 0.25f), new GradientAlphaKey(0.12f, 0.75f), new GradientAlphaKey(0f, 1f) });
             mcol.color = mgrad;
             mps.GetComponent<ParticleSystemRenderer>().sharedMaterial = _smokeMat;
             mps.Play();

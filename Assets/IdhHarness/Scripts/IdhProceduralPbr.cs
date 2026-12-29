@@ -16,96 +16,69 @@ namespace IdhHarness
         public const float WorldHalfSize = 175f;
         public const int GridResolution = 180;
 
-        // 4 Sprawling Outer Canyon Zone Plazas (beyond the dividing canyon ridge ring!)
+        // 4 Explorable Outer Biome Compounds — directly visible down the 4 cardinal sightlines!
         public static readonly Vector3[] WingPositions = new Vector3[]
         {
-            new Vector3(0f, 5.5f, 106f),    // North: Ironclad Armory Gorge (+5.5m ridge)
-            new Vector3(106f, -3.8f, 0f),   // East:  Bioluminescent Crystal Cavern (-3.8m basin)
-            new Vector3(-106f, 4.8f, 0f),   // West:  Aeon Citadel Plateau (+4.8m mesa)
-            new Vector3(0f, -4.0f, -106f),  // South: Sunken Sanctum Crater (-4.0m crater)
+            new Vector3(0f, 1.2f, 76f),     // North: Ironclad Armory (+1.2m)
+            new Vector3(76f, -0.8f, 0f),    // East:  Bioluminescent Crystal Cavern (-0.8m)
+            new Vector3(-76f, 1.0f, 0f),    // West:  Aeon Citadel (+1.0m)
+            new Vector3(0f, -0.8f, -76f),   // South: Sunken Sanctum (-0.8m)
         };
 
-        // 4 Natural Rock Archway Choke Passes carving through the inner canyon ridge ring!
+        // 4 Grounded Natural Rock Archways framing the entrance to each Biome Compound!
         public static readonly Vector3[] ArchwayPassPositions = new Vector3[]
         {
-            new Vector3(0f, 1.5f, 54f),     // North Pass
-            new Vector3(54f, -0.8f, 0f),    // East Pass
-            new Vector3(-54f, 1.2f, 0f),    // West Pass
-            new Vector3(0f, -1.0f, -54f),   // South Pass
+            new Vector3(0f, 0.6f, 44f),     // North Arch -> Armory
+            new Vector3(44f, -0.4f, 0f),    // East Arch  -> Crystal Cavern
+            new Vector3(-44f, 0.5f, 0f),    // West Arch  -> Aeon Citadel
+            new Vector3(0f, -0.4f, -44f),   // South Arch -> Sunken Sanctum
         };
 
         public static float SampleTerrainHeight(float x, float z, Vector3[] sectorPositions)
         {
             float distFromCenter = Mathf.Sqrt(x * x + z * z);
 
-            // Balanced alien canyon terrain: readable open combat sightlines + tactile micro-strata!
-            float n1 = Mathf.PerlinNoise(x * 0.020f + 11.3f, z * 0.020f + 7.1f);
-            float ridge = 1f - Mathf.Abs(Mathf.PerlinNoise(x * 0.046f + 27.4f, z * 0.046f + 13.8f) * 2f - 1f);
-            float micro = (Mathf.PerlinNoise(x * 0.14f + 91.2f, z * 0.14f + 5.8f) - 0.50f) * 0.65f;
-            float h = (n1 - 0.48f) * 4.8f + (ridge * ridge - 0.35f) * 1.9f + micro;
+            // Clean, natural rolling frontier plateau (ZERO stretched vertical terrain walls or perimeter spikes!)
+            // All tall vertical cover/barriers are built from real 3D boulders & structures with proper 3D UVs!
+            float n1 = Mathf.PerlinNoise(x * 0.018f + 11.3f, z * 0.018f + 7.1f);
+            float n2 = Mathf.PerlinNoise(x * 0.052f + 27.4f, z * 0.052f + 13.8f);
+            float h = (n1 - 0.50f) * 3.8f + (n2 - 0.50f) * 1.1f;
 
-            // Sculpted, natural-proportion dividing canyon ridge (r ~ 38..68m, ~13.5m high):
-            // Blocks sightlines & jump-pack hops WITHOUT stretching infinitely or hiding the space skybox!
-            if (distFromCenter > 37f && distFromCenter < 69f)
+            // Gentle natural outer mesa rise (MAX +5.5m over 45m — ZERO stretched cliffs, 100% open space horizon!)
+            if (distFromCenter > 125f)
             {
-                float ringT = 1f - Mathf.Abs((distFromCenter - 53f) / 16f);
-                ringT = Mathf.Clamp01(ringT);
-                float ringSmooth = ringT * ringT * (3f - 2f * ringT);
-
-                float angle = Mathf.Atan2(z, x);
-                float distToCardinal = Mathf.Abs(Mathf.Sin(angle * 2f));
-                float passMask = Mathf.SmoothStep(0.14f, 0.38f, distToCardinal);
-
-                float crag = 0.80f + 0.32f * Mathf.PerlinNoise(x * 0.06f + 5f, z * 0.06f + 14f);
-                h += ringSmooth * passMask * 13.5f * crag;
-            }
-
-            // Sculpted radial canyon walls separating the 4 outer biome valleys (12.5m high — clean horizon!)
-            if (distFromCenter > 70f && distFromCenter < 138f)
-            {
-                float angle = Mathf.Atan2(z, x);
-                float diagMask = Mathf.SmoothStep(0.74f, 0.96f, Mathf.Abs(Mathf.Sin(angle * 2f)));
-                float radialMask = Mathf.SmoothStep(70f, 84f, distFromCenter);
-                float crag = 0.80f + 0.32f * Mathf.PerlinNoise(x * 0.055f + 19f, z * 0.055f + 31f);
-                h += diagMask * radialMask * 12.5f * crag;
-            }
-
-            // Natural outer canyon rim mesa (18m high — frames the vista while showcasing the giant ringed planet!)
-            if (distFromCenter > 132f)
-            {
-                float rimT = Mathf.Clamp01((distFromCenter - 132f) / 40f);
-                float ridgeNoise = 0.78f + 0.38f * Mathf.PerlinNoise(x * 0.04f + 3f, z * 0.04f + 8f);
-                h += rimT * rimT * 18.5f * ridgeNoise;
+                float rimT = Mathf.Clamp01((distFromCenter - 125f) / 48f);
+                float smoothRim = rimT * rimT * (3f - 2f * rimT);
+                h += smoothRim * 5.5f;
             }
 
             // Smoothly flatten Central Hub Basin (y = 0)
-            float hubBlend = Mathf.Clamp01((distFromCenter - 16.5f) / 11f);
+            float hubBlend = Mathf.Clamp01((distFromCenter - 16.0f) / 10f);
             h *= hubBlend;
 
-            // Smooth walkable canyon floors through the 4 Archway Choke Passes
+            // Smooth walkable ground through the 4 Archway Passes
             for (int a = 0; a < ArchwayPassPositions.Length; a++)
             {
-                h = BlendPlateau(x, z, ArchwayPassPositions[a].x, ArchwayPassPositions[a].z, 9.5f, 17.5f, ArchwayPassPositions[a].y, h);
+                h = BlendPlateau(x, z, ArchwayPassPositions[a].x, ArchwayPassPositions[a].z, 10.0f, 18.0f, ArchwayPassPositions[a].y, h);
             }
 
-            // Flat plateaus for all 10 Outer Sector Outposts
+            // Flat plateaus for all Outer Sector Outposts
             if (sectorPositions != null)
             {
                 for (int i = 0; i < sectorPositions.Length; i++)
                 {
-                    h = BlendPlateau(x, z, sectorPositions[i].x, sectorPositions[i].z, 11.0f, 20.0f, sectorPositions[i].y, h);
+                    h = BlendPlateau(x, z, sectorPositions[i].x, sectorPositions[i].z, 10.5f, 19.0f, sectorPositions[i].y, h);
                 }
             }
 
-            // Wide flat floors + CLEAN FRONT APPROACHES for all 4 Outer Rooms (ZERO terrain lips blocking doorways!)
+            // Wide flat floors + smooth front entry aprons for all 4 Biome Compounds
             for (int w = 0; w < WingPositions.Length; w++)
             {
                 Vector3 wp = WingPositions[w];
                 h = BlendPlateau(x, z, wp.x, wp.z, 18.0f, 30.0f, wp.y, h);
-                // Flatten doorway entry apron 16m in front of each building toward the arena center!
                 Vector3 inward = (-new Vector3(wp.x, 0f, wp.z)).normalized;
-                Vector3 apron = wp + inward * 16.5f;
-                h = BlendPlateau(x, z, apron.x, apron.z, 10.5f, 21.0f, wp.y, h);
+                Vector3 apron = wp + inward * 18.0f;
+                h = BlendPlateau(x, z, apron.x, apron.z, 11.0f, 20.0f, wp.y, h);
             }
 
             return h;
@@ -234,67 +207,6 @@ namespace IdhHarness
             mmr.sharedMaterial = CreateCrescentMoonMaterial();
             mmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mmr.receiveShadows = false;
-        }
-
-        /// <summary>
-        /// Layered floor-level drifting ground fog sheets hugging the canyon floor (y = 0.55m & 1.45m)
-        /// for genuine moody ground-level atmospheric mist!
-        /// </summary>
-        public static GameObject CreateGroundFogBlanket(out Material fogSheetMat)
-        {
-            const int sz = 256;
-            Texture2D tex = new Texture2D(sz, sz, TextureFormat.RGBA32, true);
-            tex.wrapMode = TextureWrapMode.Repeat;
-            Color[] px = new Color[sz * sz];
-            for (int y = 0; y < sz; y++)
-            {
-                float v = y / (float)sz;
-                for (int x = 0; x < sz; x++)
-                {
-                    float u = x / (float)sz;
-                    // Seamless tileable wispy fog using 2D periodic angles
-                    float a = u * Mathf.PI * 2f;
-                    float b = v * Mathf.PI * 2f;
-                    float n1 = Mathf.PerlinNoise(Mathf.Cos(a) * 1.6f + 3f, Mathf.Sin(b) * 1.6f + 3f);
-                    float n2 = Mathf.PerlinNoise(Mathf.Sin(a) * 3.4f + 9f, Mathf.Cos(b) * 3.4f + 9f);
-                    float wisp = Mathf.SmoothStep(0.30f, 0.84f, n1 * 0.65f + n2 * 0.35f);
-                    px[y * sz + x] = new Color(0.54f, 0.60f, 0.74f, wisp * 0.22f);
-                }
-            }
-            tex.SetPixels(px);
-            tex.Apply();
-
-            Shader sh = Shader.Find("Particles/Standard Unlit")
-                ?? Shader.Find("Legacy Shaders/Particles/Alpha Blended")
-                ?? Shader.Find("Unlit/Transparent");
-            fogSheetMat = new Material(sh);
-            fogSheetMat.SetTexture("_MainTex", tex);
-            fogSheetMat.SetTextureScale("_MainTex", new Vector2(10f, 10f));
-            if (fogSheetMat.HasProperty("_Mode"))
-            {
-                fogSheetMat.SetFloat("_Mode", 2f);
-                fogSheetMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                fogSheetMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                fogSheetMat.SetInt("_ZWrite", 0);
-                fogSheetMat.renderQueue = 3000;
-            }
-
-            var root = new GameObject("GroundLevelFogBlanket");
-            foreach (float layerY in new[] { 0.55f, 1.40f })
-            {
-                var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-                Object.DestroyImmediate(quad.GetComponent<Collider>());
-                quad.name = "GroundFogLayer_" + layerY.ToString("0.0");
-                quad.transform.SetParent(root.transform, false);
-                quad.transform.position = new Vector3(0f, layerY, 0f);
-                quad.transform.rotation = Quaternion.Euler(90f, layerY > 1f ? 32f : 0f, 0f);
-                quad.transform.localScale = new Vector3(310f, 310f, 1f);
-                var mr = quad.GetComponent<MeshRenderer>();
-                mr.sharedMaterial = fogSheetMat;
-                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                mr.receiveShadows = false;
-            }
-            return root;
         }
 
         private static Texture2D CreateDeepSpaceNebulaPanorama(int w, int h)

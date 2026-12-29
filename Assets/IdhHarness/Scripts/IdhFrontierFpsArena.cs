@@ -89,7 +89,7 @@ namespace IdhHarness
     public class IdhFrontierFpsArena : MonoBehaviour
     {
         private const int SectorCount = 10;
-        private const float SectorRingRadius = 76f;
+        private const float SectorRingRadius = 64f;
         private const float SafeHouseRadius = 10.5f;
         private const int MaxSimultaneousEncounters = 4;
         private const float PostDecisionDomeGraceSeconds = 3.0f;
@@ -226,7 +226,6 @@ namespace IdhHarness
         private Material _sanctuaryDomeMat;
         private Material _sanctuaryWarnMat;
         private Material _lockedGateMat;
-        private Material _groundFogMat;
 
         private float _muzzleFlashUntil;
         private float _hitmarkerUntil;
@@ -488,12 +487,6 @@ namespace IdhHarness
             UpdateEnemiesAndProjectiles();
             UpdateEncountersAndTracers();
             UpdateComboAndRegen();
-
-            // Gently scroll floor-level rolling ground fog texture!
-            if (_groundFogMat != null)
-            {
-                _groundFogMat.SetTextureOffset("_MainTex", new Vector2(Time.time * 0.018f, Time.time * 0.011f));
-            }
 
             if (Input.GetKeyDown(KeyCode.Tab))
                 BlinkWarpToHighestPrioritySector();
@@ -2048,7 +2041,6 @@ namespace IdhHarness
             }
 
             IdhProceduralPbr.CreateSculptedCanyonTerrain(_sectorPositions);
-            IdhProceduralPbr.CreateGroundFogBlanket(out _groundFogMat);
 
             IdhHighFidelityMeshes.CreateBeveledPad("CentralHubVaultPad", Vector3.zero, 8.2f, 1.0f, _hubVaultMat, new Color(1f, 0.80f, 0.24f));
             var hubDome = CreateSanctuaryDomeVisual(Vector3.zero, 11.5f, out Renderer hubDomeRend);
@@ -2064,16 +2056,44 @@ namespace IdhHarness
             SpawnPerkPedestal(new Vector3(5.5f, 0.25f, 4.5f), PerkKind.AmmoSupply, "AMMO REQUISITION", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), -1);
             SpawnPerkPedestal(new Vector3(0f, 0.25f, 7.2f), PerkKind.CompanionDrone, "WINGMAN COMBAT DRONE", "Autonomous Orbiting Companion (Max 2)", 380, true, new Color(0.18f, 0.96f, 0.86f), -1);
 
-            // 8 L-Shaped Tactical Bulkhead Cover Walls breaking up open Central Basin sightlines (bob & weave combat!)
+            // Substantial Natural Boulder Formations + Tactical Cover Clusters around Central Basin (r = 22..36m)
+            // Breaks up open circle-kiting with real 3D rock formations & cover lanes while keeping N/E/W/S clear!
             for (int c = 0; c < 8; c++)
             {
                 float ca = (c * 45f + 22.5f) * Mathf.Deg2Rad;
-                float cr = (c % 2 == 0) ? 26.5f : 33.5f;
+                float cr = (c % 2 == 0) ? 24.5f : 32.5f;
                 float cx = Mathf.Cos(ca) * cr;
                 float cz = Mathf.Sin(ca) * cr;
                 float cy = IdhProceduralPbr.SampleTerrainHeight(cx, cz, _sectorPositions);
-                Color trim = (c % 2 == 0) ? new Color(0.16f, 0.90f, 1.0f) : new Color(1.0f, 0.56f, 0.16f);
-                IdhHighFidelityMeshes.CreateTacticalCoverWall(new Vector3(cx, cy, cz), -ca * Mathf.Rad2Deg + 90f, _metalPadMat, _darkMetalMat, trim);
+                // Main anchored boulder formation (4.5-6.2m wide, 3.6-4.8m tall, sunk firmly into ground!)
+                float bScale = (c % 2 == 0) ? 5.6f : 4.8f;
+                IdhHighFidelityMeshes.CreateSculptedBoulder(
+                    new Vector3(cx, cy - 0.85f, cz), new Vector3(bScale, bScale * 0.82f, bScale * 0.92f),
+                    c * 47f, c % 4, (c % 2 == 0) ? _caveRockMat : _canyonRockMat, true);
+                // Companion flanking boulder + glowing alien flora cluster tucked at its base!
+                Vector3 sideOff = new Vector3(-Mathf.Sin(ca), 0f, Mathf.Cos(ca)) * 4.2f;
+                float cy2 = IdhProceduralPbr.SampleTerrainHeight(cx + sideOff.x, cz + sideOff.z, _sectorPositions);
+                IdhHighFidelityMeshes.CreateSculptedBoulder(
+                    new Vector3(cx + sideOff.x, cy2 - 0.65f, cz + sideOff.z), new Vector3(3.4f, 2.8f, 3.2f),
+                    c * 91f + 30f, (c + 1) % 4, _canyonRockMat, true);
+                IdhHighFidelityMeshes.CreateAlienFloraCluster(
+                    new Vector3(cx - sideOff.x * 0.75f, cy - 0.05f, cz - sideOff.z * 0.75f), 1.15f,
+                    (c % 2 == 0) ? new Color(0.18f, 0.96f, 0.76f) : new Color(1.0f, 0.64f, 0.18f), 400 + c);
+            }
+
+            // Natural 3D sculpted rock-cliff outcrops framing the outer plateau rim (r = 122m)
+            // Proper 3D UVs — ZERO infinitely stretched terrain perimeter walls!
+            for (int p = 0; p < 28; p++)
+            {
+                float pa = (p / 28f) * Mathf.PI * 2f;
+                float px = Mathf.Cos(pa) * 122f;
+                float pz = Mathf.Sin(pa) * 122f;
+                if (TooCloseToAnyWing(px, pz)) continue;
+                float py = IdhProceduralPbr.SampleTerrainHeight(px, pz, _sectorPositions);
+                float sz = 10.5f + (p % 3) * 2.5f;
+                IdhHighFidelityMeshes.CreateSculptedBoulder(
+                    new Vector3(px, py - 2.2f, pz), new Vector3(sz, sz * 0.85f, sz),
+                    p * 37f, p % 4, (p % 2 == 0) ? _caveRockMat : _canyonRockMat, true);
             }
 
             // 4 Grounded Natural Rock Archways — EVERY archway aligns straight into its own Explorable Biome Compound!
@@ -3518,6 +3538,35 @@ namespace IdhHarness
                         Subtitle = ped.Description,
                         Accent = near ? new Color(0.22f, 0.95f, 0.58f) : new Color(0.95f, 0.80f, 0.30f),
                         Focused = near
+                    });
+                }
+            }
+
+            // Project clear wayfinding labels above all 4 Biome Compound Entrances & Sliding Blast Doors!
+            for (int w = 0; w < 4; w++)
+            {
+                Vector3 wp = IdhProceduralPbr.WingPositions[w];
+                Vector3 inward = (-new Vector3(wp.x, 0f, wp.z)).normalized;
+                Vector3 signPos = wp + inward * 14.5f + Vector3.up * 8.2f;
+                Vector3 sp = _fpsCamera.WorldToScreenPoint(signPos);
+                if (sp.z > 6f && sp.z < 88f)
+                {
+                    bool unlocked = _wingUnlocked[w];
+                    string sub = unlocked
+                        ? (w == 0 ? "OPEN · Weapon Perks, Overclock & Ammo"
+                        : (w == 1 ? "OPEN · Turbo Jetpack & Speed Boosters"
+                        : "BLAST DOOR OPEN · Enter Compound"))
+                        : ("LOCKED BLAST DOOR · Approach & Press [E] (" + (w == 2 ? "120" : "240") + " Shards)");
+                    Color col = w == 0 ? new Color(1.0f, 0.56f, 0.18f)
+                        : (w == 1 ? new Color(0.18f, 0.94f, 1.0f)
+                        : (w == 2 ? new Color(0.22f, 0.96f, 0.58f) : new Color(0.86f, 0.36f, 1.0f)));
+                    _worldTagBuf.Add(new IdhGameHud.WorldTag
+                    {
+                        ScreenPos = new Vector2(sp.x, sp.y),
+                        Title = WingFullNames[w],
+                        Subtitle = sub,
+                        Accent = col,
+                        Focused = (_nearbyGate != null && _nearbyGate.WingIndex == w)
                     });
                 }
             }
