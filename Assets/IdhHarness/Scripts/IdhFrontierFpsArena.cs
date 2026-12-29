@@ -701,7 +701,7 @@ namespace IdhHarness
             _archUnlocked[ag.ArchIndex] = true;
             if (ag.Blocker != null) ag.Blocker.enabled = false;
             _fx.PlayDoorSlideOpenAt(ag.Center);
-            _fx.PlayDoorRevealMusic();
+            _fx.PlayRoomRevealMusic(ag.ArchIndex);
             _fx.SpawnShockwave(ag.Center + Vector3.up * 1.5f, ag.Accent, 18f);
             _fx.ImpulseGroundFogBlast(ag.Center, 22f, 14f);
             PushFeed("★ " + ag.Name + " CLEARED — Boulders Levitating · Path to " + ag.LeadsTo + " Open!");
@@ -815,7 +815,7 @@ namespace IdhHarness
                 foreach (var r in gate.LockBars) if (r != null) r.sharedMaterial = openMat;
             }
             _fx.PlayDoorSlideOpenAt(gate.transform.position);
-            _fx.PlayDoorRevealMusic();
+            _fx.PlayRoomRevealMusic(gate.WingIndex + 2);
             _fx.SpawnShockwave(gate.transform.position, new Color(0.2f, 1f, 0.65f), 16f);
             PushFeed("★ BLAST DOOR OPENING — " + gate.WingName);
         }
@@ -1044,53 +1044,145 @@ namespace IdhHarness
             _hullHp = Mathf.Min(MaxHull(), _hullHp + 20f);
             if (_reserveAmmo < MaxMagSize()) _reserveAmmo = MaxMagSize();
 
-            // Intense scaling finite wave roster: Wave 1 = 14, Wave 2 = 20, Wave 3 = 26 ... Wave 100 = 1,008!
-            // Cadence: Every 25th enemy is a FULL BOSS (alternating Ground Goliath & Aerial Dreadnought),
-            // every 12th enemy is a Heavy Gunship Mini-Boss (plus Wave 2 climax spawns Goliath on #20)!
-            int totalEnemies = 8 + waveNum * 6 + (waveNum * waveNum) / 25;
-            bool hasBoss = false;
+            // Structured Wave 1-15+ Escalation & Pacing Curve:
+            //  Wave 1:     Ground Robots only (clean grounded intro)
+            //  Wave 2:     Ground Robots + fast smaller Ground Scouts
+            //  Wave 3:     First Aerial Drones (AirStrikers) enter the skies
+            //  Waves 4-6:  First Armored Heavy Ground Mechs (unshielded) introduced
+            //  Waves 7-8:  Shielded Juggernauts deploy with Energy Riot Shields
+            //  Wave 9:     Heavy Aerial Gunships (new drone variety!) enter before the Boss
+            //  Wave 10:    DEDICATED GROUND BOSS FIGHT ("GOLIATH" Colossus, economy-scaled HP + phase waves)
+            //  Wave 11:    Mixed swarm breather
+            //  Wave 12:    DEDICATED AERIAL BOSS FIGHT ("SOVEREIGN" Dreadnought, economy-scaled HP + escorts)
+            //  Wave 13:    Mixed swarm breather
+            //  Wave 14:    Boss + tactical escorts
+            //  Wave 15+:   Full mixed endless horde + Bosses every 2 rounds (multi-boss convergence from Wave 18+!)
+            string banner;
+            bool dedicatedBossWave = false;
 
-            for (int n = 1; n <= totalEnemies; n++)
+            if (waveNum == 1)
             {
-                if (n % 25 == 0 || (waveNum == 2 && n == totalEnemies))
+                EnqueueBatch(EnemyKind.GroundRobot, 6);
+                banner = "WAVE 1 — 6 GROUND ROBOTS · HOLD THE HUB";
+            }
+            else if (waveNum == 2)
+            {
+                EnqueueMixed(6, 4, 0, 0, 0);
+                banner = "WAVE 2 — 10 HOSTILES · FAST SCOUT BOTS DETECTED";
+            }
+            else if (waveNum == 3)
+            {
+                EnqueueMixed(5, 4, 4, 0, 0);
+                banner = "WAVE 3 — 13 HOSTILES · EYES UP! AERIAL DRONES INBOUND";
+            }
+            else if (waveNum >= 4 && waveNum <= 6)
+            {
+                int heavies = waveNum - 3; // 1, 2, 3 unshielded armored heavies
+                EnqueueMixed(6, 5 + (waveNum - 4), 4 + (waveNum - 4) * 2, heavies, 0);
+                banner = waveNum == 4
+                    ? "WAVE 4 — HEAVY ARMORED MECH DETECTED!"
+                    : "WAVE " + waveNum + " — " + _waveSpawnQueue.Count + " HOSTILES · HEAVY ASSAULT";
+            }
+            else if (waveNum == 7 || waveNum == 8)
+            {
+                EnqueueMixed(6 + (waveNum - 7), 6 + (waveNum - 7), 9 + (waveNum - 7), 4, 0);
+                banner = waveNum == 7
+                    ? "WAVE 7 — SHIELDED JUGGERNAUTS DEPLOYED! FLANK THEIR ENERGY SHIELDS"
+                    : "WAVE 8 — 28 HOSTILES · SHIELDED VANGUARD";
+            }
+            else if (waveNum == 9)
+            {
+                EnqueueMixed(6, 6, 10, 4, 4);
+                banner = "WAVE 9 — 30 HOSTILES · HEAVY AERIAL GUNSHIPS INBOUND!";
+            }
+            else if (waveNum == 10)
+            {
+                _waveSpawnQueue.Enqueue(EnemyKind.GroundBossColossus);
+                dedicatedBossWave = true;
+                banner = "☠ WAVE 10 BOSS FIGHT — GOLIATH COLOSSUS HAS ENTERED THE CANYON!";
+            }
+            else if (waveNum == 12)
+            {
+                _waveSpawnQueue.Enqueue(EnemyKind.SectorBoss);
+                dedicatedBossWave = true;
+                banner = "☠ WAVE 12 BOSS FIGHT — SOVEREIGN DREADNOUGHT DESCENDING!";
+            }
+            else if (waveNum == 14)
+            {
+                _waveSpawnQueue.Enqueue(EnemyKind.GroundBossColossus);
+                EnqueueMixed(4, 4, 4, 2, 1);
+                banner = "☠ WAVE 14 — GOLIATH TITAN + ESCORT SQUAD!";
+            }
+            else
+            {
+                // Wave 11, 13, and Wave 15+ full endless escalation!
+                int totalEnemies = 22 + waveNum * 2 + (waveNum * waveNum) / 40;
+                int bossesToSpawn = 0;
+                if (waveNum >= 16 && waveNum % 2 == 0)
+                    bossesToSpawn = waveNum >= 18 ? (2 + (waveNum - 18) / 6) : 1;
+
+                int gunships = Mathf.Clamp(2 + (waveNum - 9) / 2, 2, 8);
+                int juggs = Mathf.Clamp(3 + (waveNum - 7) / 2, 3, 10);
+                int rem = Mathf.Max(8, totalEnemies - gunships - juggs - bossesToSpawn);
+                EnqueueMixed(rem / 3, rem / 3, rem - (rem / 3) * 2, juggs, gunships);
+
+                for (int b = 0; b < bossesToSpawn; b++)
                 {
                     _bossAlternator++;
-                    EnemyKind bossKind = (_bossAlternator % 2 == 1) ? EnemyKind.GroundBossColossus : EnemyKind.SectorBoss;
-                    _waveSpawnQueue.Enqueue(bossKind);
-                    hasBoss = true;
+                    EnemyKind bk = (_bossAlternator % 2 == 1) ? EnemyKind.GroundBossColossus : EnemyKind.SectorBoss;
+                    _waveSpawnQueue.Enqueue(bk);
                 }
-                else if (n % 12 == 0)
-                {
-                    _waveSpawnQueue.Enqueue(EnemyKind.MiniBossGunship);
-                }
-                else
-                {
-                    int mod = n % 5;
-                    if (mod == 0 || mod == 3) _waveSpawnQueue.Enqueue(EnemyKind.AirStriker);
-                    else if (mod == 1) _waveSpawnQueue.Enqueue(EnemyKind.GroundScout);
-                    else if (mod == 2) _waveSpawnQueue.Enqueue(EnemyKind.GroundRobot);
-                    else _waveSpawnQueue.Enqueue(EnemyKind.GroundJuggernaut);
-                }
+
+                banner = bossesToSpawn >= 2
+                    ? "☠ WAVE " + waveNum + " — MULTI-BOSS CONVERGENCE (" + bossesToSpawn + " BOSSES + " + (_waveSpawnQueue.Count - bossesToSpawn) + " HOSTILES)!"
+                    : (bossesToSpawn == 1
+                        ? "☠ WAVE " + waveNum + " — " + _waveSpawnQueue.Count + " HOSTILES · BOSS INBOUND!"
+                        : "WAVE " + waveNum + " — " + _waveSpawnQueue.Count + " HOSTILES");
             }
 
-            _nextWaveSpawnTime = Time.time + 0.45f;
-            _fx.PlayWaveStartMusic();
+            _nextWaveSpawnTime = Time.time + (dedicatedBossWave ? 0.85f : 0.55f);
+            if (!dedicatedBossWave) _fx.PlayWaveStartMusic();
 
-            PushFeed("WAVE " + waveNum + " — " + totalEnemies + " HOSTILES" + (hasBoss ? " · BOSSES INBOUND!" : ""));
+            PushFeed(banner);
+        }
+
+        private void EnqueueBatch(EnemyKind kind, int count)
+        {
+            for (int i = 0; i < count; i++) _waveSpawnQueue.Enqueue(kind);
+        }
+
+        private void EnqueueMixed(int robots, int scouts, int strikers, int juggs, int gunships)
+        {
+            var list = new List<EnemyKind>();
+            for (int i = 0; i < robots; i++) list.Add(EnemyKind.GroundRobot);
+            for (int i = 0; i < scouts; i++) list.Add(EnemyKind.GroundScout);
+            for (int i = 0; i < strikers; i++) list.Add(EnemyKind.AirStriker);
+            for (int i = 0; i < juggs; i++) list.Add(EnemyKind.GroundJuggernaut);
+            for (int i = 0; i < gunships; i++) list.Add(EnemyKind.MiniBossGunship);
+            // Fisher-Yates shuffle so waves feel organic while keeping heavies staggered
+            for (int i = list.Count - 1; i > 0; i--)
+            {
+                int j = UnityEngine.Random.Range(0, i + 1);
+                var tmp = list[i]; list[i] = list[j]; list[j] = tmp;
+            }
+            for (int i = 0; i < list.Count; i++) _waveSpawnQueue.Enqueue(list[i]);
         }
 
         private void UpdateFiniteWaveDirector()
         {
             float t = Time.time;
 
-            // Continuously drive Dynamic Intensity Music Director (Calm / Combat / Boss Battle)!
-            bool anyBossAlive = false;
+            // Continuously drive Dynamic Intensity Music Director (Calm / Combat / Ground Boss / Aerial Boss / Multi-Boss)!
+            int groundBossCount = 0;
+            int aerialBossCount = 0;
             for (int i = 0; i < _enemies.Count; i++)
             {
                 var e = _enemies[i];
-                if (e != null && (e.IsBoss() || e.Kind == EnemyKind.MiniBossGunship)) { anyBossAlive = true; break; }
+                if (e == null) continue;
+                if (e.Kind == EnemyKind.GroundBossColossus) groundBossCount++;
+                else if (e.Kind == EnemyKind.SectorBoss) aerialBossCount++;
             }
-            _fx.SetCombatMusicState(_enemies.Count > 0 || _waveSpawnQueue.Count > 0, anyBossAlive, _inWaveIntermission);
+            _fx.SetCombatMusicState(_enemies.Count > 0 || _waveSpawnQueue.Count > 0, groundBossCount, aerialBossCount, _inWaveIntermission);
 
             if (_inWaveIntermission)
             {
@@ -2634,7 +2726,12 @@ namespace IdhHarness
             if (kind == EnemyKind.GroundBossColossus) accent = new Color(1.0f, 0.42f, 0.10f);
             if (kind == EnemyKind.GroundJuggernaut) accent = new Color(1.0f, 0.54f, 0.12f);
 
-            float waveHpMult = 1f + (_waveNumber - 1) * 0.25f;
+            float waveHpMult = 1f + (_waveNumber - 1) * 0.24f;
+            // Economy-calibrated Boss HP scaling:
+            //  Wave 10 Ground Goliath (~7,250 cumulative Shards -> MK 4-5 + Rapid/Shockwave ~45 DPS) => 1,100 HP (~30-45s epic fight!)
+            //  Wave 12 Aerial Sovereign (MK 5-6 + Shockwave/Apex ~65 DPS) => 1,450 HP (~30-45s epic fight!)
+            //  Wave 14+ Bosses compound 1.18x per wave past 10 to stay formidable into endgame!
+            float bossWaveScale = Mathf.Pow(1.18f, Mathf.Max(0, _waveNumber - 10));
             float hitRadius;
             float hitCenterY;
             int baseHp;
@@ -2643,15 +2740,22 @@ namespace IdhHarness
             {
                 case EnemyKind.GroundScout: hitRadius = 1.15f; hitCenterY = 0.95f; baseHp = Mathf.RoundToInt(3 * waveHpMult); break;
                 case EnemyKind.GroundRobot: hitRadius = 1.45f; hitCenterY = 1.35f; baseHp = Mathf.RoundToInt(5 * waveHpMult); break;
-                case EnemyKind.GroundJuggernaut: hitRadius = 1.32f; hitCenterY = 1.95f; baseHp = Mathf.RoundToInt(10 * waveHpMult); break;
-                case EnemyKind.MiniBossGunship: hitRadius = 2.4f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(12 * waveHpMult); break;
-                case EnemyKind.SectorBoss: hitRadius = 4.2f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(28 * waveHpMult); break;
-                case EnemyKind.GroundBossColossus: hitRadius = 4.0f; hitCenterY = 4.0f; baseHp = Mathf.RoundToInt(34 * waveHpMult); break;
+                case EnemyKind.GroundJuggernaut: hitRadius = 1.32f; hitCenterY = 1.95f; baseHp = Mathf.RoundToInt((_waveNumber < 7 ? 9 : 12) * waveHpMult); break;
+                case EnemyKind.MiniBossGunship: hitRadius = 2.4f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(14 * waveHpMult); break;
+                case EnemyKind.SectorBoss: hitRadius = 4.2f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(1040f * bossWaveScale); break;
+                case EnemyKind.GroundBossColossus: hitRadius = 4.0f; hitCenterY = 4.0f; baseHp = Mathf.RoundToInt(1100f * bossWaveScale); break;
                 default: hitRadius = 1.35f; hitCenterY = 0f; baseHp = Mathf.RoundToInt(3 * waveHpMult); break;
             }
 
             var go = IdhHighFidelityMeshes.BuildHighFidelityEnemy(kind, accent, _metalPadMat, _darkMetalMat, out Transform partA, out Transform partB);
             go.name = "Enemy_" + kind + "_" + personality;
+
+            // Waves 4-6 introduce Armored Heavy Ground Mechs WITHOUT Riot Shields; Wave 7+ deploys Energy Riot Shields!
+            if (kind == EnemyKind.GroundJuggernaut && _waveNumber < 7)
+            {
+                var shieldComp = go.GetComponentInChildren<IdhEnemyShieldCollider>();
+                if (shieldComp != null) shieldComp.gameObject.SetActive(false);
+            }
 
             var col = go.AddComponent<SphereCollider>();
             col.radius = hitRadius;
@@ -3498,11 +3602,15 @@ namespace IdhHarness
                     if (unit.Kind == EnemyKind.GroundBossColossus)
                     {
                         SpawnEnemyUnit(EnemyKind.GroundScout, unit.transform.position, SwarmPersonality.BlinkyPursuer);
-                        PushFeed("🔥 GOLIATH PHASE 2: SEISMIC SHOCKWAVE + STALKERS!");
+                        SpawnEnemyUnit(EnemyKind.GroundScout, unit.transform.position, SwarmPersonality.PinkyAmbusher);
+                        SpawnEnemyUnit(EnemyKind.GroundRobot, unit.transform.position, SwarmPersonality.InkyFlanker);
+                        PushFeed("🔥 GOLIATH PHASE 2: SEISMIC SHOCKWAVE + REINFORCEMENT WAVE!");
                     }
                     else
                     {
-                        PushFeed("🔥 DREADNOUGHT PHASE 2: IMPACT CARPET BOMBING RUN!");
+                        SpawnEnemyUnit(EnemyKind.AirStriker, unit.transform.position, SwarmPersonality.BlinkyPursuer);
+                        SpawnEnemyUnit(EnemyKind.AirStriker, unit.transform.position, SwarmPersonality.InkyFlanker);
+                        PushFeed("🔥 SOVEREIGN PHASE 2: IMPACT CARPET BOMBING + INTERCEPTOR WING!");
                     }
                 }
                 else if (unit.BossPhase == 2 && ratio <= 0.33f)
@@ -3513,9 +3621,18 @@ namespace IdhHarness
                     unit.NextTeleportTime = Time.time + 1.5f;
                     _fx.PlayBossPhaseAt(unit.transform.position);
                     _fx.SpawnShockwave(unit.transform.position, new Color(1f, 0.12f, 0.32f), 32f);
-                    PushFeed(unit.Kind == EnemyKind.GroundBossColossus
-                        ? "☠ GOLIATH PHASE 3: CLUSTER MORTAR SIEGE!"
-                        : "☠ DREADNOUGHT PHASE 3: BLINK SIEGE BARRAGE!");
+                    if (unit.Kind == EnemyKind.GroundBossColossus)
+                    {
+                        SpawnEnemyUnit(EnemyKind.GroundScout, unit.transform.position, SwarmPersonality.BlinkyPursuer);
+                        SpawnEnemyUnit(EnemyKind.GroundRobot, unit.transform.position, SwarmPersonality.ClydePatroller);
+                        PushFeed("☠ GOLIATH PHASE 3: CLUSTER MORTAR SIEGE + FINAL GUARD!");
+                    }
+                    else
+                    {
+                        SpawnEnemyUnit(EnemyKind.AirStriker, unit.transform.position, SwarmPersonality.PinkyAmbusher);
+                        SpawnEnemyUnit(EnemyKind.AirStriker, unit.transform.position, SwarmPersonality.BlinkyPursuer);
+                        PushFeed("☠ SOVEREIGN PHASE 3: BLINK SIEGE BARRAGE + ESCORT DRONES!");
+                    }
                 }
             }
 

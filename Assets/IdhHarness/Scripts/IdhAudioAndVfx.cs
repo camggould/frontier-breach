@@ -23,7 +23,17 @@ namespace IdhHarness
         {
             Calm,
             Combat,
-            Boss
+            BossGround,
+            BossAerial,
+            BossMulti
+        }
+
+        private class DroneAudioEntry
+        {
+            public AudioSource Source;
+            public Transform Tr;
+            public bool IsBossEngine;
+            public float BaseVol;
         }
 
         private struct QueuedMusicCue
@@ -66,12 +76,14 @@ namespace IdhHarness
         private float _stingerCooldownUntil;
         private float _lastBossArrivalCueAt = -30f;
         private float _lastFlybyWhooshAt = -10f;
+        private float _lastExplosionAudioAt = -10f;
         private float _lastHitTime = -10f;
         private int _hitStreak;
         private int _waveStartVariant;
         private float _nextCanyonGroanAt = 9f;
         private string _currentStingerTag = "";
         private readonly Queue<QueuedMusicCue> _stingerQueue = new Queue<QueuedMusicCue>();
+        private readonly List<DroneAudioEntry> _droneAudioEntries = new List<DroneAudioEntry>();
 
         private AudioClip _clipRepeater;
         private AudioClip _clipJump;
@@ -105,7 +117,10 @@ namespace IdhHarness
         // Dynamic Music Beds & Breathing Orchestral Stingers (Holst: The Planets — Public Domain)
         private AudioClip _clipMusicBedCalm;
         private AudioClip _clipMusicBedCombat;
-        private AudioClip _clipMusicBedBoss;
+        private AudioClip _clipMusicBossGround;
+        private AudioClip _clipMusicBossAerial;
+        private AudioClip _clipMusicBossMulti;
+        private AudioClip[] _clipRoomRevealThemes;
         private AudioClip[] _clipWaveStartStingers;
         private AudioClip _clipWaveClearStinger;
         private AudioClip _clipDoorRevealStinger;
@@ -145,13 +160,13 @@ namespace IdhHarness
             _sfx = gameObject.AddComponent<AudioSource>();
             _sfx.playOnAwake = false;
             _sfx.spatialBlend = 0f;
-            _sfx.volume = 0.94f;
+            _sfx.volume = 0.80f;
             _sfx.priority = 48;
 
             _hitSfx = gameObject.AddComponent<AudioSource>();
             _hitSfx.playOnAwake = false;
             _hitSfx.spatialBlend = 0f;
-            _hitSfx.volume = 0.96f;
+            _hitSfx.volume = 0.86f;
             _hitSfx.priority = 24;
 
             _musicDeckA = gameObject.AddComponent<AudioSource>();
@@ -172,13 +187,13 @@ namespace IdhHarness
             _musicStingerSource.playOnAwake = false;
             _musicStingerSource.loop = false;
             _musicStingerSource.spatialBlend = 0f;
-            _musicStingerSource.volume = 0.62f;
+            _musicStingerSource.volume = 0.54f;
             _musicStingerSource.priority = 12;
 
             _ambientSource = gameObject.AddComponent<AudioSource>();
             _ambientSource.loop = true;
             _ambientSource.spatialBlend = 0f;
-            _ambientSource.volume = 0.16f;
+            _ambientSource.volume = 0.11f;
 
             _jetpackSource = gameObject.AddComponent<AudioSource>();
             _jetpackSource.loop = true;
@@ -234,14 +249,27 @@ namespace IdhHarness
             // Dynamic Orchestral Underscore Beds (Holst: The Planets — Public Domain)
             _clipMusicBedCalm = LoadRes("RealSfx/music_bed_calm");
             _clipMusicBedCombat = LoadRes("RealSfx/music_bed_combat");
-            _clipMusicBedBoss = LoadRes("RealSfx/music_bed_boss");
+            AudioClip fallbackBoss = LoadRes("RealSfx/music_bed_boss");
+            _clipMusicBossGround = LoadRes("RealSfx/music_boss_ground") ?? fallbackBoss;
+            _clipMusicBossAerial = LoadRes("RealSfx/music_boss_aerial") ?? fallbackBoss;
+            _clipMusicBossMulti = LoadRes("RealSfx/music_boss_multi") ?? fallbackBoss;
 
-            // Breathing Single-Channel Orchestral Stingers
+            // 4 Unique 17-25s Environmental Storytelling Room Themes (phrase-aligned!)
+            AudioClip defaultDoor = LoadRes("RealSfx/music_door_reveal") ?? SynthCinematicStinger(true, true);
+            _clipDoorRevealStinger = defaultDoor;
+            _clipRoomRevealThemes = new[]
+            {
+                LoadRes("RealSfx/music_room_north") ?? defaultDoor,
+                LoadRes("RealSfx/music_room_west") ?? defaultDoor,
+                LoadRes("RealSfx/music_room_south") ?? defaultDoor,
+                LoadRes("RealSfx/music_room_east") ?? defaultDoor
+            };
+
+            // Breathing Single-Channel Orchestral Stingers (snapped to natural cadences!)
             AudioClip ws1 = LoadRes("RealSfx/music_wave_start_1") ?? LoadRes("RealSfx/music_wave_start") ?? SynthCinematicStinger(false, false);
             AudioClip ws2 = LoadRes("RealSfx/music_wave_start_2") ?? ws1;
             _clipWaveStartStingers = new[] { ws1, ws2 };
             _clipWaveClearStinger = LoadRes("RealSfx/music_wave_clear") ?? SynthCinematicStinger(true, false);
-            _clipDoorRevealStinger = LoadRes("RealSfx/music_door_reveal") ?? SynthCinematicStinger(true, true);
             _clipBossArriveStinger = LoadRes("RealSfx/music_boss_arrive") ?? SynthBossBrassHorn();
             _clipBossDefeatStinger = LoadRes("RealSfx/music_boss_defeat") ?? _clipWaveClearStinger;
 
@@ -313,6 +341,7 @@ namespace IdhHarness
             float dt = Time.deltaTime;
 
             UpdateMusicDirector(now, dt);
+            UpdateDroneAudioBudget(dt);
             UpdateAmbientCanyonGroans(now);
 
             for (int i = _rings.Count - 1; i >= 0; i--)
@@ -361,11 +390,16 @@ namespace IdhHarness
 
         // ==================== DYNAMIC MUSIC DIRECTOR & SINGLE-CHANNEL QUEUE ====================
 
-        public void SetCombatMusicState(bool inCombat, bool hasActiveBoss, bool inIntermission)
+        public void SetCombatMusicState(bool inCombat, int groundBossCount, int aerialBossCount, bool inIntermission)
         {
-            MusicIntensity target = hasActiveBoss
-                ? MusicIntensity.Boss
-                : ((inCombat && !inIntermission) ? MusicIntensity.Combat : MusicIntensity.Calm);
+            int totalBosses = groundBossCount + aerialBossCount;
+            MusicIntensity target;
+            if (totalBosses >= 2) target = MusicIntensity.BossMulti;
+            else if (groundBossCount >= 1) target = MusicIntensity.BossGround;
+            else if (aerialBossCount >= 1) target = MusicIntensity.BossAerial;
+            else if (inCombat && !inIntermission) target = MusicIntensity.Combat;
+            else target = MusicIntensity.Calm;
+
             if (target == _currentIntensity) return;
 
             _currentIntensity = target;
@@ -384,16 +418,62 @@ namespace IdhHarness
 
         private AudioClip GetBedClipForIntensity(MusicIntensity m)
         {
-            if (m == MusicIntensity.Boss) return _clipMusicBedBoss ?? _clipMusicBedCombat ?? _clipMusicBedCalm;
+            if (m == MusicIntensity.BossMulti) return _clipMusicBossMulti ?? _clipMusicBossGround ?? _clipMusicBedCombat;
+            if (m == MusicIntensity.BossGround) return _clipMusicBossGround ?? _clipMusicBedCombat;
+            if (m == MusicIntensity.BossAerial) return _clipMusicBossAerial ?? _clipMusicBedCombat;
             if (m == MusicIntensity.Combat) return _clipMusicBedCombat ?? _clipMusicBedCalm;
             return _clipMusicBedCalm;
         }
 
         private float GetTargetBedVolume(MusicIntensity m)
         {
-            if (m == MusicIntensity.Boss) return 0.48f;
-            if (m == MusicIntensity.Combat) return 0.34f;
-            return 0.24f;
+            if (m == MusicIntensity.BossMulti) return 0.44f;
+            if (m == MusicIntensity.BossGround || m == MusicIntensity.BossAerial) return 0.40f;
+            if (m == MusicIntensity.Combat) return 0.28f;
+            return 0.20f;
+        }
+
+        /// <summary>
+        /// Strict voice-capped drone engine mixer: at most the 2 closest small drones are audible at once
+        /// (with gentle 1/sqrt(n) scaling) so 6 stacked overhead drones NEVER overpower the mix!
+        /// </summary>
+        private void UpdateDroneAudioBudget(float dt)
+        {
+            if (_droneAudioEntries.Count == 0 || _trackedPlayerRoot == null) return;
+            Vector3 pPos = _trackedPlayerRoot.position;
+
+            // Prune destroyed drones
+            for (int i = _droneAudioEntries.Count - 1; i >= 0; i--)
+            {
+                if (_droneAudioEntries[i].Source == null || _droneAudioEntries[i].Tr == null)
+                    _droneAudioEntries.RemoveAt(i);
+            }
+
+            // Rank non-boss flyers by distance so only the 2 nearest produce engine hum
+            var smallFlyers = new List<DroneAudioEntry>();
+            for (int i = 0; i < _droneAudioEntries.Count; i++)
+            {
+                var d = _droneAudioEntries[i];
+                if (d.IsBossEngine)
+                {
+                    d.Source.volume = Mathf.MoveTowards(d.Source.volume, d.BaseVol, 1.5f * dt);
+                }
+                else
+                {
+                    smallFlyers.Add(d);
+                }
+            }
+
+            smallFlyers.Sort((a, b) =>
+                (a.Tr.position - pPos).sqrMagnitude.CompareTo((b.Tr.position - pPos).sqrMagnitude));
+
+            int maxAudible = Mathf.Min(2, smallFlyers.Count);
+            float stackDiv = maxAudible > 1 ? 0.72f : 1.0f;
+            for (int i = 0; i < smallFlyers.Count; i++)
+            {
+                float targetVol = (i < maxAudible) ? (smallFlyers[i].BaseVol * stackDiv) : 0f;
+                smallFlyers[i].Source.volume = Mathf.MoveTowards(smallFlyers[i].Source.volume, targetVol, 2.2f * dt);
+            }
         }
 
         private void UpdateMusicDirector(float now, float dt)
@@ -469,7 +549,7 @@ namespace IdhHarness
             float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
             float dist = UnityEngine.Random.Range(26f, 52f);
             Vector3 pos = _trackedPlayerRoot.position + new Vector3(Mathf.Cos(ang) * dist, UnityEngine.Random.Range(2f, 9f), Mathf.Sin(ang) * dist);
-            PlaySpatial3D(clip, pos, 0.34f, 18f, 95f, 0.85f, 1.05f, 0.4f);
+            PlaySpatial3D(clip, pos, 0.18f, 18f, 90f, 0.85f, 1.05f, 0.3f);
         }
 
         // ==================== AUDIO API ====================
@@ -506,7 +586,7 @@ namespace IdhHarness
             if (idx == _lastShotIdx) idx = (idx + 1) % bank.Length;
             _lastShotIdx = idx;
             _sfx.pitch = UnityEngine.Random.Range(0.95f, 1.05f);
-            _sfx.PlayOneShot(bank[idx], rapid ? 0.86f : 0.98f);
+            _sfx.PlayOneShot(bank[idx], rapid ? 0.68f : 0.78f);
             _sfx.pitch = 1f;
         }
 
@@ -515,7 +595,7 @@ namespace IdhHarness
             var clip = (_clipRifleRapidShots != null && _clipRifleRapidShots.Length > 0)
                 ? _clipRifleRapidShots[UnityEngine.Random.Range(0, _clipRifleRapidShots.Length)]
                 : _clipRepeater;
-            if (clip != null) PlaySpatial3D(clip, pos, 0.54f, 10f, 75f, 0.94f, 1.08f, 0.3f);
+            if (clip != null) PlaySpatial3D(clip, pos, 0.38f, 8f, 62f, 0.94f, 1.08f, 0.25f);
         }
 
         public void AttachDroneTurbineLoop(GameObject droneGo, bool isHeavy)
@@ -528,19 +608,28 @@ namespace IdhHarness
             src.loop = true;
             src.spatialBlend = 1.0f;
             src.rolloffMode = AudioRolloffMode.Logarithmic;
-            src.dopplerLevel = isHeavy ? 1.6f : 2.5f; // True starfighter Doppler pitch shift as they streak past!
-            src.minDistance = isHeavy ? 14f : 7.5f;
-            src.maxDistance = isHeavy ? 95f : 58f;
-            src.volume = isHeavy ? 0.64f : 0.42f;
-            src.pitch = (isHeavy ? 0.92f : 1.04f) * UnityEngine.Random.Range(0.92f, 1.10f);
+            src.dopplerLevel = isHeavy ? 1.4f : 2.1f;
+            src.minDistance = isHeavy ? 10f : 4.2f;
+            src.maxDistance = isHeavy ? 68f : 28f;
+            float baseVol = isHeavy ? 0.26f : 0.11f;
+            src.volume = isHeavy ? baseVol : 0f; // Managed dynamically by UpdateDroneAudioBudget!
+            src.pitch = (isHeavy ? 0.94f : 1.05f) * UnityEngine.Random.Range(0.92f, 1.10f);
             src.Play();
+
+            _droneAudioEntries.Add(new DroneAudioEntry
+            {
+                Source = src,
+                Tr = droneGo.transform,
+                IsBossEngine = isHeavy,
+                BaseVol = baseVol
+            });
         }
 
         public void PlaySpaceshipFlybyAt(Vector3 pos)
         {
-            if (_clipSpaceshipFlybyWhoosh == null || Time.time - _lastFlybyWhooshAt < 1.35f) return;
+            if (_clipSpaceshipFlybyWhoosh == null || Time.time - _lastFlybyWhooshAt < 2.2f) return;
             _lastFlybyWhooshAt = Time.time;
-            PlaySpatial3D(_clipSpaceshipFlybyWhoosh, pos, 0.80f, 11f, 65f, 0.88f, 1.16f, 1.8f);
+            PlaySpatial3D(_clipSpaceshipFlybyWhoosh, pos, 0.44f, 8f, 48f, 0.90f, 1.14f, 1.6f);
         }
 
         public void AttachGeneratorHumLoop(GameObject genGo)
@@ -551,9 +640,9 @@ namespace IdhHarness
             src.loop = true;
             src.spatialBlend = 1.0f;
             src.rolloffMode = AudioRolloffMode.Logarithmic;
-            src.minDistance = 5.5f;
-            src.maxDistance = 34f;
-            src.volume = 0.50f;
+            src.minDistance = 3.5f;
+            src.maxDistance = 20f;
+            src.volume = 0.18f;
             src.pitch = UnityEngine.Random.Range(0.94f, 1.06f);
             src.Play();
         }
@@ -566,9 +655,9 @@ namespace IdhHarness
             src.loop = true;
             src.spatialBlend = 1.0f;
             src.rolloffMode = AudioRolloffMode.Logarithmic;
-            src.minDistance = 2.2f;
-            src.maxDistance = 15f;
-            src.volume = 0.28f;
+            src.minDistance = 1.6f;
+            src.maxDistance = 10f;
+            src.volume = 0.12f;
             src.pitch = pitch;
             src.Play();
         }
@@ -691,25 +780,29 @@ namespace IdhHarness
         /// </summary>
         public void PlayBigExplosionAt(Vector3 pos, float power = 0.95f)
         {
+            // Rate-limit overlapping multi-kill explosions so bass never stacks into clipping mud!
+            if (Time.time - _lastExplosionAudioAt < 0.18f) return;
+            _lastExplosionAudioAt = Time.time;
+
             AudioClip closeClip = (_clipExplosionsClose != null && _clipExplosionsClose.Length > 0)
                 ? _clipExplosionsClose[UnityEngine.Random.Range(0, _clipExplosionsClose.Length)]
                 : null;
-            float p = Mathf.Clamp(power, 0.55f, 1.0f);
+            float p = Mathf.Clamp(power * 0.80f, 0.44f, 0.82f);
             float dist = _trackedPlayerRoot != null ? Vector3.Distance(_trackedPlayerRoot.position, pos) : 15f;
 
-            // Layer 1: Punchy close/mid detonation crack + sub-bass shockwave (14m full punch, audible to 145m!)
+            // Layer 1: Punchy close/mid detonation crack + controlled sub-punch
             if (closeClip != null)
             {
-                float blend = dist < 12f ? 0.65f : 0.95f;
-                PlaySpatial3D(closeClip, pos, p, 15f, 145f, 0.90f, 1.08f, 0.25f, blend, 0f);
+                float blend = dist < 10f ? 0.72f : 0.96f;
+                PlaySpatial3D(closeClip, pos, p, 12f, 120f, 0.92f, 1.08f, 0.2f, blend, 0f);
             }
 
-            // Layer 2: Distant rolling canyon thunder & echo (carries across entire map up to 260m!)
-            if (_clipExplosionDistant != null)
+            // Layer 2: Subtle distant canyon thunder & echo (carries across entire map without overwhelming nearby combat!)
+            if (_clipExplosionDistant != null && dist > 18f)
             {
-                float speedDelay = Mathf.Clamp(dist / 260f, 0.02f, 0.36f);
-                float rumbleVol = Mathf.Clamp(p * 0.85f, 0.45f, 0.92f);
-                PlaySpatial3D(_clipExplosionDistant, pos, rumbleVol, 38f, 260f, 0.86f, 1.04f, 0.1f, 0.65f, speedDelay);
+                float speedDelay = Mathf.Clamp(dist / 260f, 0.04f, 0.35f);
+                float rumbleVol = Mathf.Clamp(p * 0.62f, 0.28f, 0.56f);
+                PlaySpatial3D(_clipExplosionDistant, pos, rumbleVol, 32f, 240f, 0.88f, 1.04f, 0.1f, 0.72f, speedDelay);
             }
         }
 
@@ -773,7 +866,21 @@ namespace IdhHarness
 
         public void PlayDoorRevealMusic()
         {
-            EnqueueMusicStinger(_clipDoorRevealStinger, 0.64f, "door_reveal", true);
+            EnqueueMusicStinger(_clipDoorRevealStinger, 0.56f, "door_reveal", true);
+        }
+
+        /// <summary>
+        /// Plays a unique 17-25s phrase-aligned environmental storytelling orchestral theme for each unlocked wing/room!
+        /// </summary>
+        public void PlayRoomRevealMusic(int roomThemeIndex)
+        {
+            if (_clipRoomRevealThemes == null || _clipRoomRevealThemes.Length == 0)
+            {
+                PlayDoorRevealMusic();
+                return;
+            }
+            int idx = Mathf.Abs(roomThemeIndex) % _clipRoomRevealThemes.Length;
+            EnqueueMusicStinger(_clipRoomRevealThemes[idx], 0.54f, "room_reveal_" + idx, false);
         }
 
         public void PlayBossArrivalMusic()
