@@ -69,6 +69,8 @@ namespace IdhHarness
         public float InvulnerableUntil;
         public float FlashUntil;
         public float NextFireTime;
+        public float NextMeleeTime;
+        public float NextDiveTime;
         public float FlankSign = 1f;
         public Transform AnimPartA;
         public Transform AnimPartB;
@@ -114,30 +116,52 @@ namespace IdhHarness
             float dist = toPlayer.magnitude;
             Vector3 dirToPlayer = dist > 0.01f ? toPlayer / dist : Vector3.forward;
 
+            float t = Time.time;
+            Vector3 perp = Vector3.Cross(Vector3.up, dirToPlayer);
             Vector3 targetXZ;
             switch (unit.Personality)
             {
                 case SwarmPersonality.BlinkyPursuer:
-                    float stopDist = unit.Kind == EnemyKind.GroundScout ? 5.0f : (unit.IsGroundUnit() ? 8.0f : 11.5f);
+                    float stopDist = unit.Kind == EnemyKind.GroundScout ? 2.4f : (unit.IsGroundUnit() ? 4.2f : 14.5f);
                     targetXZ = flatPlayer - dirToPlayer * stopDist;
                     break;
 
                 case SwarmPersonality.PinkyAmbusher:
                     Vector3 flatVel = new Vector3(playerVel.x, 0f, playerVel.z);
-                    targetXZ = flatPlayer + flatVel * 1.5f;
+                    // Predict ahead with lateral flank offset so Pinky drones NEVER camp straight overhead at zenith!
+                    Vector3 flankOffset = perp * (unit.FlankSign * (unit.IsGroundUnit() ? 3.5f : 11.5f));
+                    targetXZ = flatPlayer + flatVel * 1.15f + flankOffset;
                     break;
 
                 case SwarmPersonality.InkyFlanker:
-                    Vector3 perp = Vector3.Cross(Vector3.up, dirToPlayer) * unit.FlankSign;
-                    targetXZ = flatPlayer + perp * 12f - dirToPlayer * 4f;
+                    targetXZ = flatPlayer + perp * (unit.FlankSign * 13.5f) - dirToPlayer * 5.0f;
                     break;
 
                 default: // ClydeSkirmisher
                     if (dist < 13f)
-                        targetXZ = flatSelf - dirToPlayer * 12f + Vector3.Cross(Vector3.up, dirToPlayer) * (unit.FlankSign * 6f);
+                        targetXZ = flatSelf - dirToPlayer * 11f + perp * (unit.FlankSign * 7f);
                     else
-                        targetXZ = flatPlayer - dirToPlayer * 18f;
+                        targetXZ = flatPlayer - dirToPlayer * 17f;
                     break;
+            }
+
+            // Organic unpredictable serpentine weave & feints for Ground Spider Stalkers (never mirrors your backpedal!)
+            if (unit.Kind == EnemyKind.GroundScout)
+            {
+                float weave = Mathf.Sin(t * 2.9f + unit.Phase * 2.1f) * 4.4f
+                            + Mathf.Cos(t * 5.1f + unit.Phase) * 1.6f;
+                // Alternating lunge-in vs lateral juke rhythm so stalkers dart unpredictably!
+                float lungeBias = Mathf.Sin(t * 1.7f + unit.Phase) > 0.15f ? 2.8f : -1.4f;
+                targetXZ += perp * weave + dirToPlayer * lungeBias;
+            }
+
+            // Enforce minimum horizontal standoff radius for ALL non-diving flying drones so they ALWAYS stay shootable!
+            if (!unit.IsGroundUnit() && !unit.IsDiving)
+            {
+                float minAirStand = unit.Kind == EnemyKind.MiniBossGunship ? 16.5f : 13.5f;
+                targetXZ = PushOutsideSafeRadius(targetXZ, flatPlayer, minAirStand);
+                // Add gentle orbital drift so flyers strafe smoothly across your horizon instead of parking still!
+                targetXZ += perp * (Mathf.Sin(t * 1.2f + unit.Phase) * 4.5f);
             }
 
             return targetXZ;

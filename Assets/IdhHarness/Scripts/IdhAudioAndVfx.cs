@@ -111,6 +111,11 @@ namespace IdhHarness
         private AudioClip _clipTurretRepair;
         private AudioClip _clipDoorSlide;
         private AudioClip _clipRockTumble;
+        private AudioClip _clipReloadEject;
+        private AudioClip _clipReloadInsert;
+        private AudioClip _clipReloadRack;
+        private AudioClip _clipEnemyMelee;
+        private AudioClip _clipDroneDiveScream;
         private AudioClip _clipDashWhoosh;
         private AudioClip _clipGrenadeThrow;
         private AudioClip _clipGrenadeBounce;
@@ -246,6 +251,11 @@ namespace IdhHarness
             _clipTurretRepair = SynthTurretWrench();
             _clipDoorSlide = SynthHydraulicDoorSlide();
             _clipRockTumble = LoadRes("RealSfx/arch_rock_tumble") ?? _clipDoorSlide;
+            _clipReloadEject = LoadRes("RealSfx/reload_eject") ?? _clipUpgrade;
+            _clipReloadInsert = LoadRes("RealSfx/reload_insert") ?? _clipUpgrade;
+            _clipReloadRack = LoadRes("RealSfx/reload_rack") ?? _clipUpgrade;
+            _clipEnemyMelee = LoadRes("RealSfx/enemy_melee_strike") ?? _clipPlayerHullHit;
+            _clipDroneDiveScream = LoadRes("RealSfx/drone_dive_scream") ?? _clipSpaceshipFlybyWhoosh;
             _clipDashWhoosh = SynthDashWhoosh();
             _clipGrenadeThrow = SynthSweep(360f, 180f, 0.14f, 0.28f);
             _clipGrenadeBounce = SynthSweep(920f, 640f, 0.06f, 0.26f);
@@ -937,7 +947,20 @@ namespace IdhHarness
         public void PlayPowerup() { if (_clipUpgrade != null) _sfx.PlayOneShot(_clipUpgrade, 0.82f); }
         public void PlayGrapple() { if (_clipJump != null) _sfx.PlayOneShot(_clipJump, 0.64f); }
         public void PlayDash() { if (_clipDashWhoosh != null) _sfx.PlayOneShot(_clipDashWhoosh, 0.86f); }
-        public void PlayReload() { if (_clipUpgrade != null) _sfx.PlayOneShot(_clipUpgrade, 0.54f); }
+        public void PlayReload() { PlayReloadStage(0); }
+        public void PlayReloadStage(int stage)
+        {
+            AudioClip c = stage == 0 ? _clipReloadEject : (stage == 1 ? _clipReloadInsert : _clipReloadRack);
+            if (c != null) _sfx.PlayOneShot(c, 0.72f);
+        }
+        public void PlayEnemyMeleeAt(Vector3 pos)
+        {
+            if (_clipEnemyMelee != null) PlaySpatial3D(_clipEnemyMelee, pos, 0.88f, 6f, 42f, 0.90f, 1.12f, 0.15f);
+        }
+        public void PlayDroneDiveScreamAt(Vector3 pos)
+        {
+            if (_clipDroneDiveScream != null) PlaySpatial3D(_clipDroneDiveScream, pos, 0.72f, 10f, 65f, 0.92f, 1.12f, 1.8f);
+        }
         public void PlayBank() { if (_clipUpgrade != null) _sfx.PlayOneShot(_clipUpgrade, 0.88f); }
         public void PlayDeath() { PlayExplosion(); }
         public void PlayGrenadeThrow() { if (_clipGrenadeThrow != null) _sfx.PlayOneShot(_clipGrenadeThrow, 0.72f); }

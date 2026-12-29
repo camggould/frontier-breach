@@ -274,6 +274,7 @@ namespace IdhHarness
         private bool _isReloading;
         private float _reloadStartedAt;
         private float _reloadFinishesAt;
+        private int _reloadAudioStage;
 
         // Arcade Horde-Survival Run State (Death = Run Over -> Restart Wave 1!)
         private float _shieldHp = 100f;
@@ -674,7 +675,7 @@ namespace IdhHarness
                 if (d < bestGateDist) { bestGateDist = d; _nearbyGate = gate; }
             }
 
-            // Animate & detect the 4 Hub Rubble Gates (Kinetic Rock-Blast & Tumble Away!)
+            // Animate & detect the 4 Hub Rubble Gates (Rock Fracture Burst -> Floating Zero-G Boulder Archway!)
             _nearbyArchGate = null;
             float bestArchDist = 11.5f;
             for (int a = 0; a < _archGates.Count; a++)
@@ -684,38 +685,32 @@ namespace IdhHarness
                 {
                     float target = ag.Unlocked ? 1f : 0f;
                     if (!Mathf.Approximately(ag.OpenProgress, target))
-                        ag.OpenProgress = Mathf.MoveTowards(ag.OpenProgress, target, 0.85f * Time.deltaTime);
+                        ag.OpenProgress = Mathf.MoveTowards(ag.OpenProgress, target, 0.58f * Time.deltaTime);
                     float pProg = ag.OpenProgress;
-                    float easeOut = 1f - (1f - pProg) * (1f - pProg);
+                    float ease = pProg * pProg * (3f - 2f * pProg);
+                    // Initial outward kinetic rock fracture burst (peaks at pProg=0.28) before locking into floating arch!
+                    float crackBurst = Mathf.Sin(Mathf.Clamp01(pProg / 0.55f) * Mathf.PI) * 1.9f;
                     for (int n = 0; n < ag.Nodes.Length; n++)
                     {
                         var node = ag.Nodes[n];
                         if (node.Transform == null) continue;
-                        if (pProg <= 0.001f)
+                        Vector3 pos = Vector3.Lerp(node.CollapsedLocalPos, node.FloatingLocalPos, ease);
+                        Quaternion rot = Quaternion.Slerp(node.CollapsedLocalRot, node.FloatingLocalRot, ease);
+                        if (crackBurst > 0.01f)
                         {
-                            node.Transform.localPosition = node.CollapsedLocalPos;
-                            node.Transform.localRotation = node.CollapsedLocalRot;
-                            node.Transform.gameObject.SetActive(true);
-                        }
-                        else
-                        {
-                            // Explosive outward scatter & tumbling rock bounce off to the canyon flanks!
                             float sideSign = (node.CollapsedLocalPos.x >= 0f) ? 1f : -1f;
                             if (Mathf.Abs(node.CollapsedLocalPos.x) < 0.35f) sideSign = (n % 2 == 0) ? 1f : -1f;
-                            float zSign = ((n % 3) == 0) ? -1f : 1f;
-                            float scatterX = sideSign * (5.5f + (n % 4) * 2.1f);
-                            float scatterZ = zSign * (3.2f + (n % 3) * 2.4f);
-                            float arcY = 4f * pProg * (1f - pProg) * (2.6f + (n % 3) * 0.9f);
-                            // Secondary subtle rock bounce near the end of the tumble
-                            float bounceY = pProg > 0.72f ? Mathf.Sin((pProg - 0.72f) / 0.28f * Mathf.PI) * 0.55f : 0f;
-                            Vector3 pos = node.CollapsedLocalPos + new Vector3(scatterX * easeOut, arcY + bounceY - pProg * 0.65f, scatterZ * easeOut);
-                            Quaternion spin = Quaternion.Euler(
-                                easeOut * (210f + n * 45f) * zSign,
-                                easeOut * (160f + n * 35f) * sideSign,
-                                easeOut * (260f + n * 50f) * sideSign);
-                            node.Transform.localPosition = pos;
-                            node.Transform.localRotation = node.CollapsedLocalRot * spin;
+                            pos += new Vector3(sideSign * crackBurst, crackBurst * 0.45f, ((n % 2 == 0) ? 1f : -1f) * crackBurst * 0.5f);
                         }
+                        // Gentle zero-G telekinetic hover bob & slow drift once locked in the floating arch!
+                        if (ease > 0.05f)
+                        {
+                            float bob = Mathf.Sin(t * 1.45f + node.BobPhase) * 0.42f * ease;
+                            pos.y += bob;
+                            rot *= Quaternion.Euler(Mathf.Sin(t * 0.7f + node.BobPhase) * 6f * ease, (t * 8f * ease) % 360f, 0f);
+                        }
+                        node.Transform.localPosition = pos;
+                        node.Transform.localRotation = rot;
                     }
                 }
                 if (!ag.Unlocked)
@@ -1033,11 +1028,14 @@ namespace IdhHarness
         {
             if (_rifle == null) return;
             _rifle.SetUpgradeAttachments(_upgRapidPlasma, _upgShockwaveRounds, _upgApexDamage);
-            // Crisp electric cyan / tactical cobalt-blue / gold overdrive — NO bright pink tint!
+            _rifle.SetWeaponOverclockTier(_weaponMkLevel);
+            // Distinct energy color evolution per Overclock MK tier / Relic / Overdrive!
             Color c = IsOverdriveActive()
-                ? new Color(1.0f, 0.82f, 0.18f)
-                : (_upgApexDamage ? new Color(1.0f, 0.65f, 0.16f)
-                : (_upgShockwaveRounds ? new Color(0.24f, 0.68f, 1.0f) : new Color(0.12f, 0.92f, 1.0f)));
+                ? new Color(1.0f, 0.86f, 0.22f)
+                : (_weaponMkLevel >= 5 || _upgApexDamage ? new Color(1.0f, 0.72f, 0.16f)
+                : (_weaponMkLevel == 4 ? new Color(0.86f, 0.22f, 1.0f)
+                : (_weaponMkLevel == 3 ? new Color(1.0f, 0.36f, 0.14f)
+                : (_weaponMkLevel == 2 || _upgShockwaveRounds ? new Color(0.20f, 0.66f, 1.0f) : new Color(0.12f, 0.94f, 1.0f)))));
             _rifle.SetEnergyColor(c);
         }
 
@@ -1277,8 +1275,9 @@ namespace IdhHarness
             }
             _isReloading = true;
             _reloadStartedAt = Time.time;
-            _reloadFinishesAt = Time.time + (_upgRapidPlasma ? 0.85f : 1.10f);
-            _fx.PlayReload();
+            _reloadFinishesAt = Time.time + (_upgRapidPlasma ? 0.92f : 1.18f);
+            _reloadAudioStage = 0;
+            _fx.PlayReloadStage(0);
         }
 
         private void UpdateReloadState()
@@ -1287,6 +1286,8 @@ namespace IdhHarness
             if (_isReloading)
             {
                 float progress = Mathf.InverseLerp(_reloadStartedAt, _reloadFinishesAt, Time.time);
+                if (_reloadAudioStage == 0 && progress >= 0.48f) { _reloadAudioStage = 1; _fx.PlayReloadStage(1); }
+                else if (_reloadAudioStage == 1 && progress >= 0.64f) { _reloadAudioStage = 2; _fx.PlayReloadStage(2); }
                 if (_rifle != null) _rifle.AnimateReload(true, progress);
                 if (Time.time >= _reloadFinishesAt)
                 {
@@ -1707,8 +1708,9 @@ namespace IdhHarness
                 Transform t = _rifle.transform;
                 if (_isReloading)
                 {
-                    t.localRotation = Quaternion.Slerp(t.localRotation, Quaternion.Euler(36f, 22f, -18f), 12f * Time.deltaTime);
-                    t.localPosition = Vector3.Lerp(t.localPosition, _gunHipPos + new Vector3(-0.04f, -0.08f, -0.04f), 12f * Time.deltaTime);
+                    // Let IdhSciFiRifleRig.AnimateReload's 4-stage choreography drive the exact cant/slap/rack motion cleanly!
+                    t.localRotation = Quaternion.Slerp(t.localRotation, Quaternion.identity, 16f * Time.deltaTime);
+                    t.localPosition = Vector3.Lerp(t.localPosition, _gunHipPos, 14f * Time.deltaTime);
                 }
                 else
                 {
@@ -2749,8 +2751,9 @@ namespace IdhHarness
             cam.farClipPlane = 2200f;
             _fpsCamera = cam;
 
-            _gunHipPos = new Vector3(0.26f, -0.24f, 0.46f);
-            _gunAdsPos = new Vector3(0.00f, -IdhSciFiRifleRig.SightCenterLocalY, 0.30f);
+            _gunHipPos = new Vector3(0.24f, -0.22f, 0.44f);
+            // Places the hollow see-through scope ring (Z=+0.10m) squarely at 0.28m straight ahead of your eye (X=0, Y=0)!
+            _gunAdsPos = new Vector3(0.00f, -IdhSciFiRifleRig.SightCenterLocalY, 0.18f);
 
             _rifle = IdhSciFiRifleRig.Build(cam.transform, _metalPadMat, _darkMetalMat);
             _rifle.transform.localPosition = _gunHipPos;
@@ -2816,7 +2819,8 @@ namespace IdhHarness
             unit.OrbitRadius = anchor == Vector3.zero ? UnityEngine.Random.Range(24f, 40f) : UnityEngine.Random.Range(14f, 20f);
             unit.OrbitSpeed = UnityEngine.Random.Range(0.45f, 0.85f) * unit.FlankSign;
             unit.Phase = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
-            unit.HoverHeight = kind == EnemyKind.SectorBoss ? 15f : (kind == EnemyKind.MiniBossGunship ? 11f : UnityEngine.Random.Range(8f, 14f));
+            unit.HoverHeight = kind == EnemyKind.SectorBoss ? 14.5f : (kind == EnemyKind.MiniBossGunship ? 10.5f : UnityEngine.Random.Range(6.0f, 10.2f));
+            unit.NextDiveTime = Time.time + UnityEngine.Random.Range(5.5f, 10.5f);
             unit.MaxHp = baseHp;
             unit.Hp = baseHp;
             unit.NextFireTime = Time.time + UnityEngine.Random.Range(1.6f, 3.2f);
@@ -3111,15 +3115,38 @@ namespace IdhHarness
                     float speed = baseSpd * (1f + (_waveNumber - 1) * 0.08f);
 
                     Vector3 cur = u.transform.position;
-                    float targetY = u.IsGroundUnit()
-                        ? IdhProceduralPbr.SampleTerrainHeight(goalXZ.x, goalXZ.z, _sectorPositions)
-                        : u.HoverHeight + Mathf.Sin(t * 2.5f + u.Phase) * 1.8f;
+                    Vector3 nextPos;
 
-                    Vector3 desired = new Vector3(goalXZ.x, targetY, goalXZ.z);
-                    Vector3 delta = desired - cur;
-                    Vector3 nextPos = delta.magnitude > 0.5f
-                        ? cur + delta.normalized * Mathf.Min(delta.magnitude, speed * dt)
-                        : cur;
+                    // Aerial Drone Dive-Bomb Run (telegraphed fast swoop when within 14..28m!)
+                    if (u.Kind == EnemyKind.AirStriker && u.IsDiving)
+                    {
+                        Vector3 toDive = u.DiveTarget - cur;
+                        nextPos = cur + (toDive.sqrMagnitude > 0.04f ? toDive.normalized * (24f * dt) : Vector3.zero);
+                        if (toDive.magnitude < 2.2f || t >= u.DiveEndsAt)
+                        {
+                            u.IsDiving = false;
+                            u.NextDiveTime = t + UnityEngine.Random.Range(8.5f, 13.5f);
+                            _fx.SpawnShockwave(cur, new Color(1.0f, 0.45f, 0.12f), 5.5f);
+                            _fx.SpawnShatterBurst(cur, new Color(1.0f, 0.55f, 0.18f), 14);
+                            if (!playerSafe && Vector3.Distance(cur, _playerRoot.position) < 5.2f)
+                            {
+                                DamagePlayer(16);
+                                _cameraShake = Mathf.Max(_cameraShake, 0.42f);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        float targetY = u.IsGroundUnit()
+                            ? IdhProceduralPbr.SampleTerrainHeight(goalXZ.x, goalXZ.z, _sectorPositions)
+                            : u.HoverHeight + Mathf.Sin(t * 2.5f + u.Phase) * 1.4f;
+
+                        Vector3 desired = new Vector3(goalXZ.x, targetY, goalXZ.z);
+                        Vector3 delta = desired - cur;
+                        nextPos = delta.magnitude > 0.5f
+                            ? cur + delta.normalized * Mathf.Min(delta.magnitude, speed * dt)
+                            : cur;
+                    }
 
                     nextPos = EnforceSafeHouseRepulsion(nextPos);
                     if (u.IsGroundUnit())
@@ -3142,13 +3169,39 @@ namespace IdhHarness
 
                     u.transform.position = nextPos;
 
-                    Vector3 look = _playerRoot.position - u.transform.position;
+                    Vector3 look = (u.IsDiving ? u.DiveTarget : _playerRoot.position) - u.transform.position;
                     if (u.IsGroundUnit()) look.y = 0f;
                     if (look.sqrMagnitude > 0.01f)
-                        u.transform.rotation = Quaternion.Slerp(u.transform.rotation, Quaternion.LookRotation(look.normalized), 7f * dt);
+                        u.transform.rotation = Quaternion.Slerp(u.transform.rotation, Quaternion.LookRotation(look.normalized), 8f * dt);
 
                     float dist = Vector3.Distance(u.transform.position, _playerRoot.position);
-                    if (!playerSafe && dist < 58f && t >= u.NextFireTime)
+                    // 1. Close-Range Ground Robot / Stalker / Juggernaut MELEE Attack!
+                    float meleeReach = u.Kind == EnemyKind.GroundJuggernaut ? 4.8f : 3.9f;
+                    if (!playerSafe && u.IsGroundUnit() && dist < meleeReach && t >= u.NextMeleeTime)
+                    {
+                        u.NextMeleeTime = t + (u.Kind == EnemyKind.GroundScout ? 1.25f : 1.65f);
+                        u.NextFireTime = Mathf.Max(u.NextFireTime, t + 0.75f);
+                        int meleeDmg = u.Kind == EnemyKind.GroundJuggernaut ? 24 : (u.Kind == EnemyKind.GroundRobot ? 16 : 13);
+                        Vector3 strikePt = Vector3.Lerp(u.transform.position + Vector3.up * 1.2f, _playerRoot.position, 0.55f);
+                        _fx.PlayEnemyMeleeAt(strikePt);
+                        _fx.SpawnShatterBurst(strikePt, new Color(1.0f, 0.36f, 0.14f), 12);
+                        DamagePlayer(meleeDmg);
+                        Vector3 knockDir = (_playerRoot.position - u.transform.position);
+                        knockDir.y = 0f;
+                        if (knockDir.sqrMagnitude > 0.01f) _velocity += knockDir.normalized * 7.5f;
+                    }
+                    // 2. Aerial Drone Close/Mid-Range DIVE-BOMB Initiation!
+                    else if (!playerSafe && u.Kind == EnemyKind.AirStriker && !u.IsDiving && dist > 13f && dist < 29f && t >= u.NextDiveTime)
+                    {
+                        u.IsDiving = true;
+                        u.DiveTarget = _playerRoot.position + new Vector3(0f, 0.6f, 0f);
+                        u.DiveEndsAt = t + 1.45f;
+                        u.FlashUntil = t + 0.45f;
+                        foreach (var r in u.Renderers) if (r != null) r.material.color = new Color(1.0f, 0.42f, 0.10f);
+                        _fx.PlayDroneDiveScreamAt(u.transform.position);
+                    }
+                    // 3. Ranged Laser / Mortar Attack
+                    else if (!playerSafe && !u.IsDiving && dist < 58f && t >= u.NextFireTime)
                     {
                         if (TryConsumeEnemyFireToken(t))
                         {
@@ -3547,19 +3600,44 @@ namespace IdhHarness
 
         private void SpawnBolt(Vector3 pos, Vector3 vel, int damage, Color color, float size)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            DestroyImmediate(go.GetComponent<Collider>());
-            go.transform.position = pos;
-            go.transform.localScale = new Vector3(size * 0.46f, size * 1.18f, size * 0.46f);
-            if (vel.sqrMagnitude > 0.01f)
-                go.transform.rotation = Quaternion.LookRotation(vel.normalized) * Quaternion.Euler(90f, 0f, 0f);
-            SetMaterialColor(go, color, true);
+            // Fast, sleek, elongated glowing sci-fi laser bolt (NOT a tiny dot!):
+            // white-hot inner plasma spear + colored outer glow sheath + crisp TrailRenderer streak!
+            Vector3 fastVel = vel * 1.38f;
+            var root = new GameObject("EnemyLaserBolt");
+            root.transform.position = pos;
+            if (fastVel.sqrMagnitude > 0.01f)
+                root.transform.rotation = Quaternion.LookRotation(fastVel.normalized);
+
+            // Inner white-hot laser core
+            var core = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            DestroyImmediate(core.GetComponent<Collider>());
+            core.transform.SetParent(root.transform, false);
+            core.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            core.transform.localScale = new Vector3(size * 0.16f, size * 2.15f, size * 0.16f);
+            SetMaterialColor(core, Color.Lerp(color, Color.white, 0.72f), true);
+
+            // Outer translucent colored plasma glow aura
+            var aura = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            DestroyImmediate(aura.GetComponent<Collider>());
+            aura.transform.SetParent(root.transform, false);
+            aura.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            aura.transform.localScale = new Vector3(size * 0.34f, size * 2.55f, size * 0.34f);
+            aura.GetComponent<MeshRenderer>().sharedMaterial = IdhProceduralPbr.CreateTranslucentEnergyMaterial(color, 0.45f);
+
+            // Sleek luminous laser streak trail
+            var trail = root.AddComponent<TrailRenderer>();
+            trail.time = 0.11f;
+            trail.startWidth = size * 0.28f;
+            trail.endWidth = 0.02f;
+            trail.material = new Material(Shader.Find("Sprites/Default"));
+            trail.startColor = new Color(color.r, color.g, color.b, 0.85f);
+            trail.endColor = new Color(color.r, color.g, color.b, 0f);
 
             _enemyProjectiles.Add(new EnemyProjectile
             {
-                Go = go,
-                Velocity = vel,
-                ExpireAt = Time.time + 4.5f,
+                Go = root,
+                Velocity = fastVel,
+                ExpireAt = Time.time + 3.6f,
                 Damage = damage,
                 IsImpactBomb = false
             });
