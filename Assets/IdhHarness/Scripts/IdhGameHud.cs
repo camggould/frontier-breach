@@ -39,6 +39,7 @@ namespace IdhHarness
             public float Fill01;
             public float Width;
             public bool IsBoss;
+            public bool IsFriendly;
         }
 
         public struct DamageNumber
@@ -70,6 +71,7 @@ namespace IdhHarness
             public int Score;
             public int ComboMultiplier;
             public int CarriedShards;
+            public int ScrapParts;
             public int ActiveTurrets;
             public int ActiveDrones;
 
@@ -293,18 +295,20 @@ namespace IdhHarness
 
         private void DrawTopLeftEconomy(in HudSnapshot s)
         {
-            Rect r = new Rect(16f, 14f, 246f, 68f);
+            Rect r = new Rect(16f, 14f, 286f, 68f);
             DrawChamferPanel(r, new Color(0.05f, 0.08f, 0.14f, 0.82f), Cyan);
 
             string combo = s.ComboMultiplier > 1 ? (" <color=#ffd24c>x" + s.ComboMultiplier + "</color>") : "";
-            DrawText(new Rect(r.x + 14f, r.y + 8f, 155f, 22f), "<b>" + s.Score.ToString("N0") + "</b>" + combo, _lblNumMed, Color.white);
-            DrawText(new Rect(r.x + 165f, r.y + 10f, 68f, 18f), "BEST W" + s.BestWave, _lblRight, SlateMuted);
+            DrawText(new Rect(r.x + 14f, r.y + 8f, 185f, 22f), "<b>" + s.Score.ToString("N0") + "</b>" + combo, _lblNumMed, Color.white);
+            DrawText(new Rect(r.x + 200f, r.y + 10f, 72f, 18f), "BEST W" + s.BestWave, _lblRight, SlateMuted);
 
-            DrawIcon(new Rect(r.x + 14f, r.y + 39f, 16f, 16f), _icoShard, Gold);
-            DrawText(new Rect(r.x + 34f, r.y + 37f, 88f, 20f), "<b>" + s.CarriedShards.ToString("N0") + "</b>", _lblLeft, Gold);
+            DrawIcon(new Rect(r.x + 14f, r.y + 39f, 15f, 15f), _icoShard, Gold);
+            DrawText(new Rect(r.x + 32f, r.y + 37f, 68f, 20f), "<b>" + s.CarriedShards.ToString("N0") + "</b>", _lblLeft, Gold);
 
-            DrawIcon(new Rect(r.x + 132f, r.y + 39f, 16f, 16f), _icoTurret, Cyan);
-            DrawText(new Rect(r.x + 152f, r.y + 37f, 84f, 20f), "<b>T" + s.ActiveTurrets + " · D" + s.ActiveDrones + "</b>", _lblLeft, Cyan);
+            DrawText(new Rect(r.x + 106f, r.y + 37f, 78f, 20f), "<b>⚙ " + s.ScrapParts + " PTS</b>", _lblLeft, new Color(1.0f, 0.62f, 0.22f));
+
+            DrawIcon(new Rect(r.x + 192f, r.y + 39f, 15f, 15f), _icoTurret, Cyan);
+            DrawText(new Rect(r.x + 210f, r.y + 37f, 68f, 20f), "<b>T" + s.ActiveTurrets + "·D" + s.ActiveDrones + "</b>", _lblLeft, Cyan);
         }
 
         private void DrawBottomLeftVitals(float screenH, in HudSnapshot s)
@@ -411,7 +415,9 @@ namespace IdhHarness
             float bh = bar.IsBoss ? 7f : 5f;
             Rect r = new Rect(bar.ScreenPos.x - bw * 0.5f, Screen.height - bar.ScreenPos.y - bh * 0.5f, bw, bh);
             DrawSolid(new Rect(r.x - 1f, r.y - 1f, r.width + 2f, r.height + 2f), new Color(0.02f, 0.03f, 0.06f, 0.85f));
-            Color fillCol = bar.Fill01 > 0.5f ? new Color(1f, 0.42f, 0.16f) : Crimson;
+            Color fillCol = bar.IsFriendly
+                ? (bar.Fill01 > 0.35f ? Cyan : Gold)
+                : (bar.Fill01 > 0.5f ? new Color(1f, 0.42f, 0.16f) : Crimson);
             DrawSolid(new Rect(r.x, r.y, r.width * Mathf.Clamp01(bar.Fill01), r.height), fillCol);
         }
 

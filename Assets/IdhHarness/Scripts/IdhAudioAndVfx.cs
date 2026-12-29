@@ -57,6 +57,12 @@ namespace IdhHarness
         private AudioClip _clipFootstepC;
         private AudioClip _clipRifleRealSingle;
         private AudioClip _clipRifleRealRapid;
+        private AudioClip _clipHitMetalLight;
+        private AudioClip _clipHitMetalBoss;
+        private AudioClip _clipHitCritShatter;
+        private AudioClip _clipShieldDeflect;
+        private AudioClip _clipNoGrapple;
+        private AudioClip _clipTurretRepair;
         private AudioClip _clipDashWhoosh;
         private AudioClip _clipBigExplosion;
         private AudioClip _clipGrenadeThrow;
@@ -113,6 +119,12 @@ namespace IdhHarness
             _clipFootstepA = Resources.Load<AudioClip>("RealSfx/step_gravel_1") ?? SynthFootstep(110f, 1.0f);
             _clipFootstepB = Resources.Load<AudioClip>("RealSfx/step_gravel_2") ?? SynthFootstep(126f, 0.92f);
             _clipFootstepC = Resources.Load<AudioClip>("RealSfx/step_gravel_3") ?? SynthFootstep(118f, 0.96f);
+            _clipHitMetalLight = SynthMetalArmorClang(false);
+            _clipHitMetalBoss = SynthMetalArmorClang(true);
+            _clipHitCritShatter = SynthCritShatter();
+            _clipShieldDeflect = SynthShieldRicochet();
+            _clipNoGrapple = SynthSweep(220f, 120f, 0.08f, 0.20f);
+            _clipTurretRepair = SynthTurretWrench();
             _clipDashWhoosh = SynthDashWhoosh();
             _clipBigExplosion = Resources.Load<AudioClip>("RealSfx/explosion_boom") ?? SynthLayeredExplosion();
             _clipGrenadeThrow = SynthSweep(360f, 180f, 0.14f, 0.22f);
@@ -238,7 +250,37 @@ namespace IdhHarness
             if (clip != null) AudioSource.PlayClipAtPoint(clip, pos, 0.34f);
         }
 
-        public void PlayEnemyHurt() { if (_clipEnemyHurt != null) _sfx.PlayOneShot(_clipEnemyHurt, 0.58f); }
+        public void PlayEnemyHurt() { if (_clipHitMetalLight != null) _sfx.PlayOneShot(_clipHitMetalLight, 0.72f); }
+        public void PlayArmorHit(Vector3 pos, bool heavyOrBoss)
+        {
+            var clip = heavyOrBoss ? _clipHitMetalBoss : _clipHitMetalLight;
+            if (clip != null)
+            {
+                _sfx.pitch = UnityEngine.Random.Range(0.92f, 1.08f);
+                _sfx.PlayOneShot(clip, heavyOrBoss ? 0.94f : 0.70f);
+                _sfx.pitch = 1f;
+                if (heavyOrBoss) AudioSource.PlayClipAtPoint(clip, pos, 0.85f);
+            }
+        }
+        public void PlayCritHit()
+        {
+            if (_clipHitCritShatter != null)
+            {
+                _sfx.pitch = UnityEngine.Random.Range(0.97f, 1.05f);
+                _sfx.PlayOneShot(_clipHitCritShatter, 0.88f);
+                _sfx.pitch = 1f;
+            }
+        }
+        public void PlayShieldBlockedAt(Vector3 pos)
+        {
+            if (_clipShieldDeflect != null)
+            {
+                _sfx.PlayOneShot(_clipShieldDeflect, 0.80f);
+                AudioSource.PlayClipAtPoint(_clipShieldDeflect, pos, 0.82f);
+            }
+        }
+        public void PlayNoGrappleClick() { if (_clipNoGrapple != null) _sfx.PlayOneShot(_clipNoGrapple, 0.45f); }
+        public void PlayTurretRepair() { if (_clipTurretRepair != null) _sfx.PlayOneShot(_clipTurretRepair, 0.85f); }
         public void PlayExplosion() { if (_clipBigExplosion != null) _sfx.PlayOneShot(_clipBigExplosion, 0.82f); }
         public void PlayBigExplosionAt(Vector3 pos, float volume = 0.95f)
         {
@@ -447,6 +489,170 @@ namespace IdhHarness
             }
             tex.Apply();
             return tex;
+        }
+
+        public void AttachCanyonDustAtmosphere(Transform playerRoot)
+        {
+            if (playerRoot == null) return;
+
+            var dustGo = new GameObject("CanyonAtmosphericDust");
+            dustGo.transform.SetParent(playerRoot, false);
+            dustGo.transform.localPosition = new Vector3(0f, 3.2f, 6f);
+            var ps = dustGo.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.playOnAwake = false;
+            main.loop = true;
+            main.duration = 6f;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(4.5f, 8.0f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.8f, 2.4f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.24f);
+            main.startColor = new Color(0.74f, 0.64f, 0.68f, 0.36f);
+            main.maxParticles = 260;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+            var em = ps.emission;
+            em.rateOverTime = 38f;
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(54f, 11f, 54f);
+            var vel = ps.velocityOverLifetime;
+            vel.enabled = true;
+            vel.x = new ParticleSystem.MinMaxCurve(1.4f, 3.2f);
+            vel.y = new ParticleSystem.MinMaxCurve(-0.25f, 0.35f);
+            vel.z = new ParticleSystem.MinMaxCurve(0.6f, 1.8f);
+            var col = ps.colorOverLifetime;
+            col.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(new Color(0.76f, 0.62f, 0.56f), 0f), new GradientColorKey(new Color(0.48f, 0.58f, 0.82f), 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.42f, 0.25f), new GradientAlphaKey(0.36f, 0.75f), new GradientAlphaKey(0f, 1f) });
+            col.color = grad;
+            ps.GetComponent<ParticleSystemRenderer>().sharedMaterial = _softGlowMat;
+            ps.Play();
+
+            var mistGo = new GameObject("CanyonGroundMist");
+            mistGo.transform.SetParent(playerRoot, false);
+            mistGo.transform.localPosition = new Vector3(0f, -0.3f, 8f);
+            var mps = mistGo.AddComponent<ParticleSystem>();
+            mps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var mmain = mps.main;
+            mmain.playOnAwake = false;
+            mmain.loop = true;
+            mmain.duration = 8f;
+            mmain.startLifetime = new ParticleSystem.MinMaxCurve(6.5f, 10.5f);
+            mmain.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 1.6f);
+            mmain.startSize = new ParticleSystem.MinMaxCurve(8.0f, 15.0f);
+            mmain.startColor = new Color(0.22f, 0.24f, 0.36f, 0.14f);
+            mmain.maxParticles = 46;
+            mmain.simulationSpace = ParticleSystemSimulationSpace.World;
+            var mem = mps.emission;
+            mem.rateOverTime = 6.5f;
+            var mshape = mps.shape;
+            mshape.shapeType = ParticleSystemShapeType.Box;
+            mshape.scale = new Vector3(72f, 2.4f, 72f);
+            var mvel = mps.velocityOverLifetime;
+            mvel.enabled = true;
+            mvel.x = new ParticleSystem.MinMaxCurve(1.4f, 2.8f);
+            mvel.y = new ParticleSystem.MinMaxCurve(-0.08f, 0.12f);
+            mvel.z = new ParticleSystem.MinMaxCurve(0.4f, 1.2f);
+            var mcol = mps.colorOverLifetime;
+            mcol.enabled = true;
+            var mgrad = new Gradient();
+            mgrad.SetKeys(
+                new[] { new GradientColorKey(new Color(0.28f, 0.26f, 0.40f), 0f), new GradientColorKey(new Color(0.18f, 0.22f, 0.34f), 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.16f, 0.3f), new GradientAlphaKey(0.13f, 0.7f), new GradientAlphaKey(0f, 1f) });
+            mcol.color = mgrad;
+            mps.GetComponent<ParticleSystemRenderer>().sharedMaterial = _smokeMat;
+            mps.Play();
+        }
+
+        private static AudioClip SynthMetalArmorClang(bool heavyBoss)
+        {
+            const int sr = 44100;
+            float dur = heavyBoss ? 0.34f : 0.15f;
+            int n = Mathf.RoundToInt(sr * dur);
+            float[] data = new float[n];
+            var rng = new System.Random(heavyBoss ? 881 : 882);
+            float[] freqs = heavyBoss
+                ? new[] { 385f, 742f, 1290f, 2080f, 3340f }
+                : new[] { 980f, 1690f, 2640f, 4120f };
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float impactSnap = (t < 0.012f) ? ((float)(rng.NextDouble() * 2.0 - 1.0) * (1f - t / 0.012f) * 0.85f) : 0f;
+                float thud = Mathf.Sin(2f * Mathf.PI * (heavyBoss ? 115f : 190f) * t) * Mathf.Exp(-t * (heavyBoss ? 22f : 42f)) * 0.58f;
+                float ring = 0f;
+                for (int k = 0; k < freqs.Length; k++)
+                {
+                    float decay = Mathf.Exp(-t * (heavyBoss ? (10f + k * 5f) : (24f + k * 10f)));
+                    ring += Mathf.Sin(2f * Mathf.PI * freqs[k] * t) * decay * (0.36f / (k * 0.55f + 1f));
+                }
+                data[i] = Mathf.Clamp((impactSnap + thud + ring) * (heavyBoss ? 0.92f : 0.68f), -0.98f, 0.98f);
+            }
+            var c = AudioClip.Create(heavyBoss ? "HitMetalBoss" : "HitMetalLight", n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        private static AudioClip SynthCritShatter()
+        {
+            const int sr = 44100;
+            int n = Mathf.RoundToInt(sr * 0.24f);
+            float[] data = new float[n];
+            var rng = new System.Random(909);
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float snap = (t < 0.015f) ? ((float)(rng.NextDouble() * 2.0 - 1.0) * (1f - t / 0.015f) * 0.7f) : 0f;
+                float chime = (Mathf.Sin(2f * Mathf.PI * 1760f * t) * 0.45f
+                             + Mathf.Sin(2f * Mathf.PI * 2637f * t) * 0.35f
+                             + Mathf.Sin(2f * Mathf.PI * 3520f * t) * 0.25f) * Mathf.Exp(-t * 18f);
+                float punch = Mathf.Sin(2f * Mathf.PI * 320f * t) * Mathf.Exp(-t * 35f) * 0.4f;
+                data[i] = Mathf.Clamp((snap + chime + punch) * 0.85f, -0.98f, 0.98f);
+            }
+            var c = AudioClip.Create("HitCritShatter", n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        private static AudioClip SynthShieldRicochet()
+        {
+            const int sr = 44100;
+            int n = Mathf.RoundToInt(sr * 0.26f);
+            float[] data = new float[n];
+            float phase = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float p = t / 0.26f;
+                float freq = Mathf.Lerp(2650f, 680f, Mathf.Pow(p, 0.65f));
+                phase += 2f * Mathf.PI * freq / sr;
+                float env = Mathf.Exp(-t * 13f);
+                float buzz = Mathf.Sin(2f * Mathf.PI * 180f * t) * 0.25f * Mathf.Exp(-t * 20f);
+                data[i] = Mathf.Clamp((Mathf.Sin(phase) * 0.55f + Mathf.Sin(phase * 1.48f) * 0.30f + buzz) * env, -0.95f, 0.95f);
+            }
+            var c = AudioClip.Create("ShieldDeflect", n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        private static AudioClip SynthTurretWrench()
+        {
+            const int sr = 44100;
+            int n = Mathf.RoundToInt(sr * 0.32f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float pulse = (t < 0.08f || (t > 0.12f && t < 0.20f)) ? 1f : 0f;
+                float clack = Mathf.Sin(2f * Mathf.PI * (t > 0.12f ? 1480f : 1120f) * t) * pulse * Mathf.Exp(-((t % 0.12f) * 32f));
+                float servo = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(320f, 640f, t / 0.32f) * t) * 0.25f * Mathf.Sin(t / 0.32f * Mathf.PI);
+                data[i] = Mathf.Clamp((clack * 0.65f + servo) * 0.85f, -0.95f, 0.95f);
+            }
+            var c = AudioClip.Create("TurretRepair", n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
         }
 
         // ==================== PROCEDURAL AUDIO SYNTHESIZERS ====================

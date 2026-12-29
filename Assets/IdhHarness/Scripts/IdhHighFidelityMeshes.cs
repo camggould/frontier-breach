@@ -405,7 +405,7 @@ namespace IdhHarness
         // ==================== CANYON ARCHWAYS, ANCHORED PADS & PROPS ====================
 
         /// <summary>
-        /// Towering natural sculpted Canyon Rock Archway framing each biome pass (walkable underneath!).
+        /// Towering grounded Natural Canyon Rock Archway bridging the canyon ridge walls (zero floating rocks!).
         /// </summary>
         public static GameObject CreateNaturalRockArchway(Vector3 center, float yRotDeg, Material cliffMat, Color crystalTint)
         {
@@ -413,25 +413,28 @@ namespace IdhHarness
             root.transform.position = center;
             root.transform.rotation = Quaternion.Euler(0f, yRotDeg, 0f);
 
-            // Massive sculpted rock buttress pillars on Left & Right (18m wide walkable pass!)
-            SpawnArchBoulder(root.transform, new Vector3(-11.5f, 3.2f, 0f), new Vector3(5.2f, 7.2f, 6.2f), 15f, 0, cliffMat, true);
-            SpawnArchBoulder(root.transform, new Vector3( 11.5f, 3.2f, 0f), new Vector3(5.2f, 7.2f, 6.2f), 145f, 1, cliffMat, true);
-            SpawnArchBoulder(root.transform, new Vector3(-9.5f, 9.2f, 0f), new Vector3(4.6f, 5.2f, 5.4f), 35f, 2, cliffMat, true);
-            SpawnArchBoulder(root.transform, new Vector3( 9.5f, 9.2f, 0f), new Vector3(4.6f, 5.2f, 5.4f), 210f, 3, cliffMat, true);
-            // Sculpted overarching rock bridge high overhead (12m+ clearance for jetpacks & bosses!)
-            SpawnArchBoulder(root.transform, new Vector3(-4.2f, 13.4f, 0f), new Vector3(6.2f, 3.4f, 4.8f), 8f, 1, cliffMat, true);
-            SpawnArchBoulder(root.transform, new Vector3( 4.2f, 13.4f, 0f), new Vector3(6.2f, 3.4f, 4.8f), 172f, 0, cliffMat, true);
-            SpawnArchBoulder(root.transform, new Vector3( 0.0f, 14.5f, 0f), new Vector3(5.5f, 3.0f, 4.6f), 45f, 2, cliffMat, true);
+            // Deeply grounded overlapping rock piers sunk into the ground (y = -2.2m up to 11m!) so ZERO rocks float!
+            SpawnArchBoulder(root.transform, new Vector3(-11.0f, -1.8f, 0f), new Vector3(8.5f, 8.5f, 8.5f), 15f, 0, cliffMat, true);
+            SpawnArchBoulder(root.transform, new Vector3( 11.0f, -1.8f, 0f), new Vector3(8.5f, 8.5f, 8.5f), 145f, 1, cliffMat, true);
+            SpawnArchBoulder(root.transform, new Vector3(-9.8f,  3.2f, 0f), new Vector3(7.6f, 7.6f, 7.6f), 45f, 2, cliffMat, true);
+            SpawnArchBoulder(root.transform, new Vector3( 9.8f,  3.2f, 0f), new Vector3(7.6f, 7.6f, 7.6f), 205f, 3, cliffMat, true);
+            SpawnArchBoulder(root.transform, new Vector3(-8.2f,  7.6f, 0f), new Vector3(6.8f, 6.4f, 6.8f), 80f, 1, cliffMat, true);
+            SpawnArchBoulder(root.transform, new Vector3( 8.2f,  7.6f, 0f), new Vector3(6.8f, 6.4f, 6.8f), 240f, 0, cliffMat, true);
 
-            // Subtle glowing trailway crystal markers embedded in each arch pillar
+            // Tightly interlocked continuous natural stone lintel overhead (walkable clearance ~10.5m, ZERO gaps!)
+            SpawnArchBoulder(root.transform, new Vector3(-5.2f, 10.6f, 0f), new Vector3(6.8f, 5.2f, 6.4f), 12f, 2, cliffMat, true);
+            SpawnArchBoulder(root.transform, new Vector3( 5.2f, 10.6f, 0f), new Vector3(6.8f, 5.2f, 6.4f), 172f, 3, cliffMat, true);
+            SpawnArchBoulder(root.transform, new Vector3( 0.0f, 11.4f, 0f), new Vector3(7.4f, 5.0f, 6.6f), 55f, 0, cliffMat, true);
+
+            // Subtle glowing trailway crystal beacons embedded firmly into the rock piers
             Material glowMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(crystalTint);
-            foreach (float sx in new[] { -8.6f, 8.6f })
+            foreach (float sx in new[] { -7.6f, 7.6f })
             {
                 var cry = new GameObject("ArchMarkerCrystal");
                 cry.transform.SetParent(root.transform, false);
                 cry.transform.localPosition = new Vector3(sx, 2.8f, 0f);
-                cry.transform.localScale = new Vector3(0.65f, 1.45f, 0.65f);
-                cry.transform.localRotation = Quaternion.Euler(0f, 0f, sx < 0 ? -18f : 18f);
+                cry.transform.localScale = new Vector3(0.55f, 1.35f, 0.55f);
+                cry.transform.localRotation = Quaternion.Euler(0f, 0f, sx < 0 ? -16f : 16f);
                 cry.AddComponent<MeshFilter>().sharedMesh = GetFacetedCrystalMesh();
                 cry.AddComponent<MeshRenderer>().sharedMaterial = glowMat;
             }
@@ -604,90 +607,96 @@ namespace IdhHarness
             return go;
         }
 
+        /// <summary>
+        /// Cohesive Dark-Gunmetal PBR Military Communications Array (matches Frontier Breach dark sci-fi palette!).
+        /// </summary>
         public static GameObject CreateSatelliteRelayTower(Vector3 pos, Quaternion rot, Material metalMat, Material darkMat, Color beaconColor)
         {
-            // Use the real authored 3D Kenney Satellite Dish FBX enhanced with PBR metallic/normal maps!
-            GameObject dishPrefab = Resources.Load<GameObject>("Kenney/Models/satelliteDishLarge");
-            if (dishPrefab != null)
-            {
-                var rootReal = new GameObject("RealSatelliteRelayTower");
-                rootReal.transform.position = pos;
-                rootReal.transform.rotation = rot;
-                AddCustomMesh(rootReal.transform, GetBeveledOctagonPadMesh(), new Vector3(0f, 0.25f, 0f), new Vector3(2.2f, 1.3f, 2.2f), Vector3.zero, darkMat, true);
-
-                var dish = Object.Instantiate(dishPrefab, rootReal.transform);
-                dish.transform.localPosition = new Vector3(0f, 0.35f, 0f);
-                FitImportedPropToHeight(dish, 5.8f);
-                IdhProceduralPbr.EnhanceKenneyMaterials(dish, null, null);
-                foreach (var r in dish.GetComponentsInChildren<Renderer>())
-                {
-                    if (r.GetComponent<Collider>() == null) r.gameObject.AddComponent<BoxCollider>();
-                }
-                Material beaconGlow = IdhProceduralPbr.CreateCrystalEnergyMaterial(beaconColor);
-                AddDecoPart(rootReal.transform, PrimitiveType.Sphere, new Vector3(0f, 6.2f, 0f), Vector3.one * 0.30f, Vector3.zero, beaconGlow);
-                return rootReal;
-            }
-
-            var root = new GameObject("SatelliteRelayTower");
+            var root = new GameObject("FrontierRelayArray");
             root.transform.position = pos;
             root.transform.rotation = rot;
             Material glowMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(beaconColor);
 
-            AddCustomMesh(root.transform, GetBeveledOctagonPadMesh(), new Vector3(0f, 0.4f, 0f), new Vector3(1.8f, 1.5f, 1.8f), Vector3.zero, darkMat, true);
-            AddSolidPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, 3.2f, 0f), new Vector3(0.42f, 2.6f, 0.42f), Vector3.zero, metalMat);
+            // Anchored subterranean heavy octagonal concrete/steel footing
+            AddCustomMesh(root.transform, GetBeveledOctagonPadMesh(), new Vector3(0f, 0.35f, 0f), new Vector3(2.2f, 1.4f, 2.2f), Vector3.zero, darkMat, true);
+            // Armored telemetry base housing
+            AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(0f, 1.35f, 0f), new Vector3(2.2f, 1.7f, 2.2f), Vector3.zero, darkMat, true);
+            // Central tapered hydraulic mast + 3 angled dark steel buttress legs
+            AddSolidPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, 3.6f, 0f), new Vector3(0.46f, 2.5f, 0.46f), Vector3.zero, metalMat);
             for (int i = 0; i < 3; i++)
             {
                 float a = (i / 3f) * Mathf.PI * 2f;
-                AddDecoPart(root.transform, PrimitiveType.Cube,
-                    new Vector3(Mathf.Cos(a) * 0.85f, 2.2f, Mathf.Sin(a) * 0.85f),
-                    new Vector3(0.16f, 3.6f, 0.16f),
-                    new Vector3(Mathf.Sin(a) * 18f, 0f, -Mathf.Cos(a) * 18f), darkMat);
+                AddCustomMesh(root.transform, GetTaperedLimbMesh(),
+                    new Vector3(Mathf.Cos(a) * 1.15f, 3.4f, Mathf.Sin(a) * 1.15f),
+                    new Vector3(1.1f, 3.2f, 1.1f),
+                    new Vector3(Mathf.Sin(a) * 20f, 0f, -Mathf.Cos(a) * 20f), darkMat, false);
             }
+            // Precision armored parabolic radar dish + glowing feedhorn + vertical conduit strip
             var gimbal = new GameObject("DishGimbal");
             gimbal.transform.SetParent(root.transform, false);
-            gimbal.transform.localPosition = new Vector3(0f, 5.8f, 0f);
-            gimbal.transform.localRotation = Quaternion.Euler(-34f, 0f, 0f);
-            AddCustomMesh(gimbal.transform, GetParabolicDishMesh(), Vector3.zero, Vector3.one * 2.15f, Vector3.zero, metalMat, false);
-            AddDecoPart(gimbal.transform, PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.95f), new Vector3(0.10f, 0.85f, 0.10f), new Vector3(90f, 0f, 0f), darkMat);
-            AddDecoPart(gimbal.transform, PrimitiveType.Sphere, new Vector3(0f, 0f, 1.85f), Vector3.one * 0.36f, Vector3.zero, glowMat);
+            gimbal.transform.localPosition = new Vector3(0f, 6.2f, 0f);
+            gimbal.transform.localRotation = Quaternion.Euler(-32f, 0f, 0f);
+            AddCustomMesh(gimbal.transform, GetParabolicDishMesh(), Vector3.zero, Vector3.one * 2.45f, Vector3.zero, darkMat, false);
+            AddCustomMesh(gimbal.transform, GetCurvedFuselageMesh(), new Vector3(0f, 0f, -0.42f), new Vector3(0.85f, 0.85f, 0.65f), Vector3.zero, metalMat, false);
+            AddDecoPart(gimbal.transform, PrimitiveType.Cylinder, new Vector3(0f, 0f, 1.05f), new Vector3(0.11f, 0.95f, 0.11f), new Vector3(90f, 0f, 0f), metalMat);
+            AddDecoPart(gimbal.transform, PrimitiveType.Sphere, new Vector3(0f, 0f, 2.05f), Vector3.one * 0.34f, Vector3.zero, glowMat);
+            AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 1.45f, 1.12f), new Vector3(1.1f, 0.14f, 0.08f), Vector3.zero, glowMat);
             return root;
         }
 
+        /// <summary>
+        /// Cohesive Armored Sci-Fi Tactical Outpost Bunker (replaces mismatched cartoonish white shelters!).
+        /// </summary>
         public static GameObject CreateOutpostShelter(Vector3 pos, Quaternion rot, Material metalMat, Material darkMat, Color trimColor)
         {
-            var root = new GameObject("SectorOutpostShelter");
+            var root = new GameObject("FrontierTacticalBunker");
             root.transform.position = pos;
             root.transform.rotation = rot;
             Material glowMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(trimColor);
 
-            GameObject stationPrefab = Resources.Load<GameObject>("Kenney/Models/buildingOpen");
-            if (stationPrefab != null)
-            {
-                var bld = Object.Instantiate(stationPrefab, root.transform);
-                bld.transform.localPosition = Vector3.zero;
-                FitImportedPropToHeight(bld, 4.2f);
-                IdhProceduralPbr.EnhanceKenneyMaterials(bld, null, null);
-                foreach (var r in bld.GetComponentsInChildren<Renderer>())
-                    if (r.GetComponent<Collider>() == null) r.gameObject.AddComponent<BoxCollider>();
-            }
-            else
-            {
-                AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(0f, 1.8f, 0f), new Vector3(5.8f, 3.2f, 4.6f), Vector3.zero, darkMat, true);
-                AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 3.3f, -0.2f), new Vector3(4.8f, 0.55f, 4.4f), new Vector3(6f, 0f, 0f), metalMat);
-            }
+            // Anchored subterranean pad base + beveled armored bunker chassis
+            AddCustomMesh(root.transform, GetBeveledOctagonPadMesh(), new Vector3(0f, 0.25f, 0f), new Vector3(4.2f, 1.2f, 3.6f), Vector3.zero, darkMat, true);
+            AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(0f, 2.0f, 0f), new Vector3(6.2f, 3.4f, 4.8f), Vector3.zero, darkMat, true);
+            // Sloped titanium blast canopy + reinforced side armor buttresses
+            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 3.75f, 0.15f), new Vector3(5.6f, 0.45f, 5.2f), new Vector3(8f, 0f, 0f), metalMat);
+            AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(-3.1f, 1.4f, 0f), new Vector3(0.9f, 2.6f, 3.8f), Vector3.zero, metalMat, true);
+            AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3( 3.1f, 1.4f, 0f), new Vector3(0.9f, 2.6f, 3.8f), Vector3.zero, metalMat, true);
+            // Glowing tactical visor slit & roof relay mast
+            AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 2.45f, 2.42f), new Vector3(3.4f, 0.22f, 0.12f), Vector3.zero, glowMat);
+            AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(-2.1f, 4.9f, -1.2f), new Vector3(0.10f, 1.2f, 0.10f), Vector3.zero, metalMat);
+            AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(-2.1f, 6.1f, -1.2f), Vector3.one * 0.22f, Vector3.zero, glowMat);
 
-            // Place a photorealistic Poly Haven CC0 industrial barrel beside the shelter for real-world scale!
+            // Photorealistic Poly Haven CC0 industrial barrel beside the bunker for tactile scale
             GameObject barrelPrefab = Resources.Load<GameObject>("PolyHaven/Barrel_01");
             if (barrelPrefab != null)
             {
                 var brl = Object.Instantiate(barrelPrefab, root.transform);
-                brl.transform.localPosition = new Vector3(3.4f, 0f, 1.4f);
+                brl.transform.localPosition = new Vector3(3.8f, 0f, 1.5f);
                 FitImportedPropToHeight(brl, 1.25f);
                 Material bMat = GetPolyHavenBarrelMaterial();
                 if (bMat != null)
                     foreach (var r in brl.GetComponentsInChildren<Renderer>()) r.sharedMaterial = bMat;
             }
-            AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 3.55f, 2.35f), new Vector3(2.8f, 0.20f, 0.14f), Vector3.zero, glowMat);
+            return root;
+        }
+
+        public static GameObject CreateScrapPartPickupVisual(Material metalMat, Color amberCol)
+        {
+            var root = new GameObject("ScrapPartPickupVisual");
+            Material glow = IdhProceduralPbr.CreateCrystalEnergyMaterial(amberCol);
+            AddCustomMesh(root.transform, GetArmoredPodMesh(), Vector3.zero, new Vector3(0.62f, 0.34f, 0.62f), new Vector3(22f, 0f, 18f), metalMat, false);
+            AddCustomMesh(root.transform, GetFacetedCrystalMesh(), new Vector3(0f, 0.12f, 0f), Vector3.one * 0.34f, Vector3.zero, glow, false);
+            AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, -0.45f, 0f), new Vector3(1.05f, 0.02f, 1.05f), Vector3.zero, IdhProceduralPbr.CreateTranslucentEnergyMaterial(amberCol, 0.34f));
+            return root;
+        }
+
+        public static GameObject CreateTurretWreckVisual(Material darkMat)
+        {
+            var root = new GameObject("DestroyedTurretWreck");
+            Material warnGlow = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(1.0f, 0.36f, 0.10f));
+            AddCustomMesh(root.transform, GetBeveledOctagonPadMesh(), new Vector3(0f, 0.2f, 0f), new Vector3(1.5f, 1.2f, 1.5f), Vector3.zero, darkMat, false);
+            AddCustomMesh(root.transform, GetCurvedFuselageMesh(), new Vector3(0.15f, 1.05f, -0.1f), new Vector3(1.0f, 0.85f, 1.0f), new Vector3(24f, 35f, -32f), darkMat, false);
+            AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 1.45f, 0f), Vector3.one * 0.28f, Vector3.zero, warnGlow);
             return root;
         }
 

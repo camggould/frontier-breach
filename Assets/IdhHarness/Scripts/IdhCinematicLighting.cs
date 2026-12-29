@@ -51,18 +51,18 @@ namespace IdhHarness
             fill.shadows = LightShadows.None;
             fillGo.transform.rotation = Quaternion.Euler(18f, 142f, 0f);
 
-            // 3. Linear-Calibrated Ambient Environment & Exponential-Squared Atmospheric Depth Fog
+            // 3. Linear-Calibrated Alien-Twilight Ambient Environment & Rich Atmospheric Depth Fog!
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.24f, 0.34f, 0.52f);
-            RenderSettings.ambientEquatorColor = new Color(0.34f, 0.26f, 0.22f);
-            RenderSettings.ambientGroundColor = new Color(0.14f, 0.11f, 0.10f);
-            RenderSettings.ambientIntensity = 0.85f;
+            RenderSettings.ambientSkyColor = new Color(0.18f, 0.26f, 0.44f);
+            RenderSettings.ambientEquatorColor = new Color(0.28f, 0.22f, 0.26f);
+            RenderSettings.ambientGroundColor = new Color(0.12f, 0.10f, 0.12f);
+            RenderSettings.ambientIntensity = 0.82f;
             RenderSettings.reflectionIntensity = 0.72f;
 
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.36f, 0.32f, 0.34f);
-            RenderSettings.fogDensity = 0.0044f;
+            RenderSettings.fogColor = new Color(0.14f, 0.13f, 0.20f);
+            RenderSettings.fogDensity = 0.0082f;
 
             // 4. Camera HDR + Unity Post-Processing Stack v2 (ACES + SSAO + HDR Bloom + TAA)
             if (fpsCamera == null) return;

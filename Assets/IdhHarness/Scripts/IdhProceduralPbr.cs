@@ -38,60 +38,72 @@ namespace IdhHarness
         {
             float distFromCenter = Mathf.Sqrt(x * x + z * z);
 
-            // Multi-octave alien canyon strata & rolling dunes
-            float h = 0f;
-            h += (Mathf.PerlinNoise(x * 0.020f + 11.3f, z * 0.020f + 7.1f) - 0.45f) * 9.0f;
-            h += (Mathf.PerlinNoise(x * 0.058f + 43.7f, z * 0.058f + 19.4f) - 0.50f) * 2.8f;
-            h += (Mathf.PerlinNoise(x * 0.16f + 91.2f, z * 0.16f + 5.8f) - 0.50f) * 0.6f;
+            // Physically jagged multi-octave alien canyon strata (sharp ridged crags + terraced shelves!)
+            float n1 = Mathf.PerlinNoise(x * 0.022f + 11.3f, z * 0.022f + 7.1f);
+            float ridge = 1f - Mathf.Abs(Mathf.PerlinNoise(x * 0.048f + 27.4f, z * 0.048f + 13.8f) * 2f - 1f);
+            float micro = (Mathf.PerlinNoise(x * 0.14f + 91.2f, z * 0.14f + 5.8f) - 0.50f) * 1.45f;
+            float h = (n1 - 0.45f) * 9.5f + (ridge * ridge - 0.35f) * 4.2f + micro;
 
-            // Dividing inner canyon ridge ring (r ~ 44..64m) that compartmentalizes the map
-            // into a Central Basin + 4 Outer Valleys, broken by 4 wide walkable Archway Passes!
-            if (distFromCenter > 36f && distFromCenter < 70f)
+            // TOWERING IMPASSABLE dividing inner canyon cliff wall (r ~ 38..68m, +30m tall!)
+            // Carves ONLY 4 tight canyon archway choke passes (N/E/W/S) — no circumnavigating or jetpacking over!
+            if (distFromCenter > 37f && distFromCenter < 69f)
             {
-                float ringT = 1f - Mathf.Abs((distFromCenter - 53f) / 17f);
+                float ringT = 1f - Mathf.Abs((distFromCenter - 53f) / 16f);
                 ringT = Mathf.Clamp01(ringT);
                 float ringSmooth = ringT * ringT * (3f - 2f * ringT);
 
-                // Carve 4 wide smooth passes at Cardinal N/E/W/S angles (0, 90, 180, 270 deg)
-                float angle = Mathf.Atan2(z, x); // -PI..PI
-                float distToCardinal = Mathf.Abs(Mathf.Sin(angle * 2f)); // 0 at N/E/W/S, 1 at diagonals
-                float passMask = Mathf.SmoothStep(0.18f, 0.52f, distToCardinal);
+                float angle = Mathf.Atan2(z, x);
+                float distToCardinal = Mathf.Abs(Mathf.Sin(angle * 2f)); // 0 at N/E/W/S
+                // Tight pass opening (~14m wide pass; cliffs shoot steeply up to +30m on both flanks!)
+                float passMask = Mathf.SmoothStep(0.11f, 0.32f, distToCardinal);
 
-                float crag = 0.72f + 0.56f * Mathf.PerlinNoise(x * 0.065f + 5f, z * 0.065f + 14f);
-                h += ringSmooth * passMask * 14.5f * crag;
+                float crag = 0.78f + 0.46f * Mathf.PerlinNoise(x * 0.075f + 5f, z * 0.075f + 14f);
+                h += ringSmooth * passMask * 31.0f * crag;
             }
 
-            // Towering outer canyon boundary cliffs (r > 134m)
-            if (distFromCenter > 134f)
+            // Dividing radial canyon spurs between the 4 outer biome valleys (r = 72..136m)
+            // Walls off Armory (N), Cavern (E), Citadel (W), and Sanctum (S) into distinct enclosed valleys!
+            if (distFromCenter > 70f && distFromCenter < 138f)
             {
-                float rimT = Mathf.Clamp01((distFromCenter - 134f) / 38f);
-                float ridgeNoise = 0.65f + 0.7f * Mathf.PerlinNoise(x * 0.045f + 3f, z * 0.045f + 8f);
-                h += rimT * rimT * 34f * ridgeNoise;
+                float angle = Mathf.Atan2(z, x);
+                // Spurs run along the 4 diagonals (45, 135, -135, -45 deg where |sin(2*a)| = 1)
+                float diagMask = Mathf.SmoothStep(0.76f, 0.96f, Mathf.Abs(Mathf.Sin(angle * 2f)));
+                float radialMask = Mathf.SmoothStep(70f, 84f, distFromCenter);
+                float crag = 0.75f + 0.50f * Mathf.PerlinNoise(x * 0.06f + 19f, z * 0.06f + 31f);
+                h += diagMask * radialMask * 26.0f * crag;
+            }
+
+            // Towering impassable outer canyon rim cliffs (r > 130m, +46m tall!)
+            if (distFromCenter > 130f)
+            {
+                float rimT = Mathf.Clamp01((distFromCenter - 130f) / 38f);
+                float ridgeNoise = 0.70f + 0.65f * Mathf.PerlinNoise(x * 0.045f + 3f, z * 0.045f + 8f);
+                h += rimT * rimT * 46f * ridgeNoise;
             }
 
             // Smoothly flatten Central Hub Basin (y = 0)
-            float hubBlend = Mathf.Clamp01((distFromCenter - 15.5f) / 11f);
+            float hubBlend = Mathf.Clamp01((distFromCenter - 15.5f) / 10f);
             h *= hubBlend;
 
-            // Smoothly carve the 4 Archway Choke Passes so walking/kiting through them is silky smooth!
+            // Tight walkable canyon floors right through the 4 Archway Choke Passes
             for (int a = 0; a < ArchwayPassPositions.Length; a++)
             {
-                h = BlendPlateau(x, z, ArchwayPassPositions[a].x, ArchwayPassPositions[a].z, 11.5f, 22.0f, ArchwayPassPositions[a].y, h);
+                h = BlendPlateau(x, z, ArchwayPassPositions[a].x, ArchwayPassPositions[a].z, 7.5f, 14.5f, ArchwayPassPositions[a].y, h);
             }
 
-            // Wide flat plateaus for all 10 Outer Sector Outposts (NO sloped gaps underneath pads!)
+            // Flat plateaus for all 10 Outer Sector Outposts (zero floating/see-under pads!)
             if (sectorPositions != null)
             {
                 for (int i = 0; i < sectorPositions.Length; i++)
                 {
-                    h = BlendPlateau(x, z, sectorPositions[i].x, sectorPositions[i].z, 11.5f, 22.0f, sectorPositions[i].y, h);
+                    h = BlendPlateau(x, z, sectorPositions[i].x, sectorPositions[i].z, 10.5f, 19.0f, sectorPositions[i].y, h);
                 }
             }
 
-            // Wide flat plateaus for all 4 Outer Biome Plazas
+            // Flat canyon floors for all 4 Outer Biome Plazas
             for (int w = 0; w < WingPositions.Length; w++)
             {
-                h = BlendPlateau(x, z, WingPositions[w].x, WingPositions[w].z, 16.0f, 30.0f, WingPositions[w].y, h);
+                h = BlendPlateau(x, z, WingPositions[w].x, WingPositions[w].z, 16.0f, 27.0f, WingPositions[w].y, h);
             }
 
             return h;
@@ -171,65 +183,127 @@ namespace IdhHarness
 
         public static void ApplyHighFidelitySkybox(Camera cam)
         {
-            Texture2D hdri = Resources.Load<Texture2D>("PBR/frontier_skybox");
+            // 1. Deep-Space Alien Nebula & Starfield Panoramic Skybox (pure sci-fi space atmosphere — NO earth/Arizona trees!)
             Shader panoShader = Shader.Find("Skybox/Panoramic");
-
-            if (hdri != null && panoShader != null)
+            if (panoShader != null)
             {
+                Texture2D spaceTex = CreateDeepSpaceNebulaPanorama(1024, 512);
                 Material skyMat = new Material(panoShader);
-                skyMat.SetTexture("_MainTex", hdri);
-                // Calibrated for Linear Color Space + ACES Tonemapping (dramatic moody twilight dusk!)
-                skyMat.SetFloat("_Exposure", 0.78f);
-                skyMat.SetFloat("_Rotation", 34f);
-                skyMat.SetColor("_Tint", new Color(0.52f, 0.50f, 0.56f, 1f));
+                skyMat.SetTexture("_MainTex", spaceTex);
+                skyMat.SetFloat("_Exposure", 1.10f);
+                skyMat.SetFloat("_Rotation", 18f);
+                skyMat.SetColor("_Tint", new Color(0.68f, 0.72f, 0.84f, 1f));
                 RenderSettings.skybox = skyMat;
                 if (cam != null) cam.clearFlags = CameraClearFlags.Skybox;
                 DynamicGI.UpdateEnvironment();
             }
 
-            // High-Resolution Smooth 64x48 Gas Giant (NO low-poly Unity PrimitiveType.Sphere facets!)
-            Mesh hiResSphere = CreateHighResSphereMesh(64, 48);
-            Mesh hiResRing = CreatePlanetaryRingDiscMesh(96, 1.38f, 2.28f);
+            // 2. COLOSSAL Horizon-Looming Parallax Planet Backdrop (Destiny/Halo vista scale!)
+            // Placed far past the outer canyon rim (`580m` away, `440m` diameter!) with fog-immune unlit crescent shading!
+            Mesh hiResSphere = CreateHighResSphereMesh(72, 54);
+            Mesh hiResRing = CreatePlanetaryRingDiscMesh(120, 1.32f, 2.35f);
 
-            var planetRoot = new GameObject("SkyRingedGasGiant");
-            planetRoot.transform.position = new Vector3(260f, 148f, 275f);
-            planetRoot.transform.rotation = Quaternion.Euler(24f, -35f, -20f);
+            var planetRoot = new GameObject("SkyMegaPlanetVista");
+            planetRoot.transform.position = new Vector3(195f, 130f, 540f);
+            planetRoot.transform.rotation = Quaternion.Euler(20f, -28f, -24f);
 
-            var planet = new GameObject("GasGiantSurface");
+            var planet = new GameObject("MegaGasGiantFacade");
             planet.transform.SetParent(planetRoot.transform, false);
-            planet.transform.localScale = Vector3.one * 78f;
+            planet.transform.localScale = Vector3.one * 430f;
             planet.AddComponent<MeshFilter>().sharedMesh = hiResSphere;
             var pmr = planet.AddComponent<MeshRenderer>();
-            pmr.sharedMaterial = CreateBandPlanetMaterial();
+            pmr.sharedMaterial = CreateMegaPlanetVistaMaterial();
             pmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             pmr.receiveShadows = false;
 
-            // Thin translucent concentric atmospheric haze shell around the gas giant
-            var atmo = new GameObject("GasGiantAtmosphere");
-            atmo.transform.SetParent(planetRoot.transform, false);
-            atmo.transform.localScale = Vector3.one * 81.2f;
-            atmo.AddComponent<MeshFilter>().sharedMesh = hiResSphere;
-            var amr = atmo.AddComponent<MeshRenderer>();
-            amr.sharedMaterial = CreateTranslucentEnergyMaterial(new Color(0.42f, 0.62f, 0.96f), 0.09f);
-            amr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-
-            // True paper-thin 96-segment Saturnian planetary ring with radial Cassini bands!
-            var ring = new GameObject("GasGiantRingSystem");
+            // Paper-thin colossal sweeping Saturnian Ring with Cassini divisions
+            var ring = new GameObject("MegaPlanetRingSystem");
             ring.transform.SetParent(planetRoot.transform, false);
-            ring.transform.localScale = Vector3.one * 78f;
+            ring.transform.localScale = Vector3.one * 430f;
             ring.AddComponent<MeshFilter>().sharedMesh = hiResRing;
             var rmr = ring.AddComponent<MeshRenderer>();
             rmr.sharedMaterial = CreatePlanetaryRingMaterial();
             rmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
-            // High-Resolution Smooth Cratered Companion Moon
-            var moon = new GameObject("CompanionCrateredMoon");
-            moon.transform.position = new Vector3(130f, 178f, 295f);
-            moon.transform.localScale = Vector3.one * 21f;
+            // Secondary Distant Crescent Ice Moon across the opposite quadrant of space
+            var moon = new GameObject("DistantCrescentMoon");
+            moon.transform.position = new Vector3(-340f, 210f, 440f);
+            moon.transform.localScale = Vector3.one * 88f;
             moon.AddComponent<MeshFilter>().sharedMesh = hiResSphere;
             var mmr = moon.AddComponent<MeshRenderer>();
-            mmr.sharedMaterial = CreateCaveCliffPbrMaterial(new Color(0.58f, 0.62f, 0.70f));
+            mmr.sharedMaterial = CreateCrescentMoonMaterial();
             mmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mmr.receiveShadows = false;
+        }
+
+        private static Texture2D CreateDeepSpaceNebulaPanorama(int w, int h)
+        {
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            Color[] pixels = new Color[w * h];
+
+            for (int y = 0; y < h; y++)
+            {
+                float v = y / (float)(h - 1); // 0 = nadir, 0.5 = horizon, 1 = zenith
+                float elev = (v - 0.5f) * 2f; // -1..+1
+                for (int x = 0; x < w; x++)
+                {
+                    float u = x / (float)w;
+                    float ang = u * Mathf.PI * 2f;
+                    // Seamless horizontal Perlin sampling via circular (cos, sin) coordinates!
+                    float cx = Mathf.Cos(ang) * 1.8f + 4.2f;
+                    float cz = Mathf.Sin(ang) * 1.8f + 4.2f;
+
+                    // Deep cosmic obsidian-indigo zenith fading into subtle dusty-amber alien horizon
+                    float horizonBand = Mathf.Exp(-Mathf.Abs(elev - 0.02f) * 7.5f);
+                    Color sky = Color.Lerp(new Color(0.015f, 0.020f, 0.048f), new Color(0.04f, 0.055f, 0.12f), Mathf.Clamp01(1f - Mathf.Abs(elev)));
+                    sky += new Color(0.18f, 0.11f, 0.16f) * horizonBand * 0.72f;
+
+                    // Sweeping galactic Milky Way nebula ribbon tilted across the sky
+                    float ribbonCenter = 0.24f + Mathf.Sin(ang + 0.7f) * 0.28f;
+                    float ribbonDist = Mathf.Abs(elev - ribbonCenter);
+                    float ribbonMask = Mathf.Exp(-ribbonDist * ribbonDist * 14f) * Mathf.SmoothStep(-0.02f, 0.15f, elev);
+                    if (ribbonMask > 0.01f)
+                    {
+                        float neb1 = Mathf.PerlinNoise(cx * 1.6f + elev * 2.2f, cz * 1.6f - elev * 1.4f);
+                        float neb2 = Mathf.PerlinNoise(cx * 4.2f + 11f, cz * 4.2f + elev * 5.0f);
+                        float cloud = Mathf.Clamp01((neb1 * 0.65f + neb2 * 0.35f - 0.28f) * 1.8f);
+                        Color nebCol = Color.Lerp(new Color(0.10f, 0.32f, 0.56f), new Color(0.46f, 0.18f, 0.52f), neb2);
+                        nebCol = Color.Lerp(nebCol, new Color(0.75f, 0.42f, 0.24f), Mathf.Clamp01((neb1 - 0.62f) * 3f));
+                        sky += nebCol * cloud * ribbonMask * 0.65f;
+                    }
+
+                    // Dark below-horizon ground reflection bounce
+                    if (elev < 0f)
+                        sky = Color.Lerp(sky, new Color(0.04f, 0.035f, 0.05f), Mathf.Clamp01(-elev * 3.5f));
+
+                    pixels[y * w + x] = new Color(sky.r, sky.g, sky.b, 1f);
+                }
+            }
+
+            // Crisp multi-magnitude starfield (pure pinpoint stars + subtle blue/gold giants!)
+            var rng = new System.Random(1337);
+            for (int i = 0; i < 1600; i++)
+            {
+                int sx = rng.Next(0, w);
+                int sy = rng.Next(h / 2, h - 2);
+                float bright = Mathf.Pow((float)rng.NextDouble(), 3.2f) * 1.4f + 0.18f;
+                Color starCol = (i % 7 == 0) ? new Color(0.70f, 0.86f, 1.0f)
+                    : ((i % 11 == 0) ? new Color(1.0f, 0.84f, 0.65f) : Color.white);
+                int idx = sy * w + sx;
+                pixels[idx] = pixels[idx] + starCol * bright;
+                // Brighter stars get a tiny soft 1px cross halo
+                if (bright > 0.95f && sx > 1 && sx < w - 2 && sy > 1 && sy < h - 2)
+                {
+                    Color halo = starCol * (bright * 0.35f);
+                    pixels[idx - 1] += halo; pixels[idx + 1] += halo;
+                    pixels[idx - w] += halo; pixels[idx + w] += halo;
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return tex;
         }
 
         public static Material CreateCanyonPbrMaterial()
@@ -252,19 +326,19 @@ namespace IdhHarness
             {
                 normal.wrapMode = TextureWrapMode.Repeat;
                 mat.SetTexture("_BumpMap", normal);
-                mat.SetFloat("_BumpScale", 1.75f);
+                mat.SetFloat("_BumpScale", 2.45f);
                 mat.EnableKeyword("_NORMALMAP");
             }
             if (detailNormal != null)
             {
                 detailNormal.wrapMode = TextureWrapMode.Repeat;
                 mat.SetTexture("_DetailNormalMap", detailNormal);
-                mat.SetTextureScale("_DetailAlbedoMap", new Vector2(4.5f, 4.5f));
-                mat.SetFloat("_DetailNormalMapScale", 0.55f);
+                mat.SetTextureScale("_DetailAlbedoMap", new Vector2(5.5f, 5.5f));
+                mat.SetFloat("_DetailNormalMapScale", 1.25f);
                 mat.EnableKeyword("_DETAIL_MULX2");
             }
             mat.SetFloat("_Metallic", 0.02f);
-            mat.SetFloat("_Glossiness", 0.14f);
+            mat.SetFloat("_Glossiness", 0.12f);
             return mat;
         }
 
@@ -386,32 +460,80 @@ namespace IdhHarness
             return Resources.Load<Texture2D>("PBR/metal_normal");
         }
 
-        private static Material CreateBandPlanetMaterial()
+        private static Material CreateMegaPlanetVistaMaterial()
         {
-            const int w = 512, h = 256;
+            // High-Detail 1024x512 swirling atmospheric storm planet with baked crescent day/night terminator
+            // + glowing cyan atmospheric limb scattering so it looks truly epic looming over the horizon!
+            const int w = 1024, h = 512;
             Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, true);
+            Color[] pixels = new Color[w * h];
+            Vector3 sunDir = new Vector3(-0.62f, 0.42f, -0.66f).normalized;
+
             for (int y = 0; y < h; y++)
             {
-                float v = y / (float)h;
+                float v = y / (float)(h - 1);
+                float phi = v * Mathf.PI;
                 for (int x = 0; x < w; x++)
                 {
                     float u = x / (float)w;
-                    float swirl = (Mathf.PerlinNoise(u * 8f, v * 16f) - 0.5f) * 0.16f
-                                + (Mathf.PerlinNoise(u * 22f + 4f, v * 40f + 9f) - 0.5f) * 0.05f;
-                    float bands = 0.5f + 0.5f * Mathf.Sin((v + swirl) * 34f);
-                    float fine = 0.5f + 0.5f * Mathf.Cos((v * 2.1f - swirl) * 62f);
-                    Color baseCol = Color.Lerp(new Color(0.32f, 0.18f, 0.16f), new Color(0.72f, 0.54f, 0.40f), bands);
-                    baseCol = Color.Lerp(baseCol, new Color(0.54f, 0.44f, 0.48f), fine * 0.25f);
-                    tex.SetPixel(x, y, baseCol);
+                    float theta = u * Mathf.PI * 2f;
+                    Vector3 n = new Vector3(Mathf.Sin(phi) * Mathf.Cos(theta), Mathf.Cos(phi), Mathf.Sin(phi) * Mathf.Sin(theta));
+
+                    float turb = (Mathf.PerlinNoise(u * 10f + 2f, v * 20f + 5f) - 0.5f) * 0.18f
+                               + (Mathf.PerlinNoise(u * 28f + 13f, v * 52f + 19f) - 0.5f) * 0.06f;
+                    float bandA = 0.5f + 0.5f * Mathf.Sin((v + turb) * 38f);
+                    float bandB = 0.5f + 0.5f * Mathf.Cos((v * 1.9f - turb * 1.4f) * 68f);
+                    float storm = Mathf.PerlinNoise(u * 16f + 7f, v * 16f + 3f);
+
+                    Color col = Color.Lerp(new Color(0.14f, 0.17f, 0.28f), new Color(0.68f, 0.46f, 0.34f), bandA);
+                    col = Color.Lerp(col, new Color(0.46f, 0.54f, 0.72f), bandB * 0.35f);
+                    col = Color.Lerp(col, new Color(0.88f, 0.74f, 0.58f), Mathf.SmoothStep(0.65f, 0.88f, storm) * 0.45f);
+
+                    // Dramatic solar crescent terminator + atmospheric blue rim scatter
+                    float ndotl = Vector3.Dot(n, sunDir);
+                    float dayLit = Mathf.SmoothStep(-0.18f, 0.42f, ndotl);
+                    float terminatorGlow = Mathf.Exp(-Mathf.Abs(ndotl) * 10f) * 0.22f;
+                    Color lit = col * (0.04f + 0.96f * dayLit) + new Color(0.28f, 0.56f, 0.92f) * terminatorGlow;
+                    pixels[y * w + x] = new Color(lit.r, lit.g, lit.b, 1f);
                 }
             }
+            tex.SetPixels(pixels);
             tex.Apply();
-            Material mat = new Material(Shader.Find("Standard"));
+
+            // Unlit shader ignores heavy ground fog so the distant megastructure planet stays crisp & majestic!
+            Shader unlit = Shader.Find("Unlit/Texture") ?? Shader.Find("Standard");
+            Material mat = new Material(unlit);
             mat.SetTexture("_MainTex", tex);
-            mat.SetFloat("_Glossiness", 0.12f);
-            mat.SetFloat("_Metallic", 0.0f);
-            mat.EnableKeyword("_EMISSION");
-            mat.SetColor("_EmissionColor", new Color(0.06f, 0.04f, 0.04f));
+            return mat;
+        }
+
+        private static Material CreateCrescentMoonMaterial()
+        {
+            const int w = 512, h = 256;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, true);
+            Color[] pixels = new Color[w * h];
+            Vector3 sunDir = new Vector3(-0.62f, 0.42f, -0.66f).normalized;
+            for (int y = 0; y < h; y++)
+            {
+                float v = y / (float)(h - 1);
+                float phi = v * Mathf.PI;
+                for (int x = 0; x < w; x++)
+                {
+                    float u = x / (float)w;
+                    float theta = u * Mathf.PI * 2f;
+                    Vector3 n = new Vector3(Mathf.Sin(phi) * Mathf.Cos(theta), Mathf.Cos(phi), Mathf.Sin(phi) * Mathf.Sin(theta));
+                    float maria = Mathf.PerlinNoise(u * 7f + 3f, v * 7f + 1f);
+                    float craters = Mathf.PerlinNoise(u * 26f + 9f, v * 26f + 4f);
+                    Color baseCol = Color.Lerp(new Color(0.22f, 0.26f, 0.34f), new Color(0.70f, 0.75f, 0.84f), maria * 0.65f + craters * 0.35f);
+                    float lit = 0.05f + 0.95f * Mathf.SmoothStep(-0.12f, 0.38f, Vector3.Dot(n, sunDir));
+                    pixels[y * w + x] = new Color(baseCol.r * lit, baseCol.g * lit, baseCol.b * lit, 1f);
+                }
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            Shader unlit = Shader.Find("Unlit/Texture") ?? Shader.Find("Standard");
+            Material mat = new Material(unlit);
+            mat.SetTexture("_MainTex", tex);
             return mat;
         }
 
@@ -424,16 +546,16 @@ namespace IdhHarness
             {
                 float r = x / (float)(sz - 1);
                 float edgeFade = Mathf.Sin(r * Mathf.PI);
-                float cassini = (r > 0.58f && r < 0.66f) ? 0.06f : 1.0f;
-                float ringlets = 0.55f + 0.45f * Mathf.Sin(r * 75f) * Mathf.Cos(r * 19f);
-                float alpha = Mathf.Clamp01(edgeFade * cassini * ringlets * 0.52f);
-                Color c = Color.Lerp(new Color(0.58f, 0.46f, 0.36f, alpha), new Color(0.86f, 0.74f, 0.60f, alpha), ringlets);
+                float cassini = (r > 0.56f && r < 0.64f) ? 0.04f : 1.0f;
+                float ringlets = 0.50f + 0.50f * Mathf.Sin(r * 85f) * Mathf.Cos(r * 21f);
+                float alpha = Mathf.Clamp01(edgeFade * cassini * ringlets * 0.44f);
+                Color c = Color.Lerp(new Color(0.36f, 0.44f, 0.60f, alpha), new Color(0.76f, 0.64f, 0.54f, alpha), ringlets);
                 for (int y = 0; y < 4; y++) tex.SetPixel(x, y, c);
             }
             tex.Apply();
-            Material mat = CreateTranslucentEnergyMaterial(new Color(0.82f, 0.70f, 0.58f), 1.0f);
+            Shader unlitAlpha = Shader.Find("Unlit/Transparent") ?? Shader.Find("Standard");
+            Material mat = new Material(unlitAlpha);
             mat.SetTexture("_MainTex", tex);
-            mat.SetColor("_EmissionColor", new Color(0.14f, 0.11f, 0.09f));
             return mat;
         }
 

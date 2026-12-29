@@ -147,11 +147,22 @@ namespace IdhHarness
             public float ExpireAt;
         }
 
+        private class ScrapPartPickup
+        {
+            public GameObject Go;
+            public Vector3 Position;
+            public int Amount;
+            public float ExpireAt;
+        }
+
         private class TurretHardpoint
         {
             public string Name;
             public Vector3 Position;
-            public int Level; // 0 = empty pad, 1..3 = active sentry turret
+            public int Level; // 0 = empty pad, 1..3 = built turret
+            public int Hp;
+            public int MaxHp;
+            public bool IsWrecked;
             public GameObject BaseVisual;
             public GameObject TurretVisual;
             public Transform TurretHead;
@@ -250,6 +261,7 @@ namespace IdhHarness
         private float _overdriveUntil;
 
         private int _carriedShards = 150;
+        private int _scrapParts;
         private int _score;
         private int _highScore;
         private int _bestWave = 1;
@@ -289,6 +301,7 @@ namespace IdhHarness
         private readonly List<PlayerGrenade> _playerGrenades = new List<PlayerGrenade>();
         private readonly List<AmmoDropPickup> _ammoDrops = new List<AmmoDropPickup>();
         private readonly List<SyphonOrbPickup> _syphonOrbs = new List<SyphonOrbPickup>();
+        private readonly List<ScrapPartPickup> _scrapPartDrops = new List<ScrapPartPickup>();
         private readonly List<TurretHardpoint> _turretHardpoints = new List<TurretHardpoint>();
         private readonly List<CompanionDroneUnit> _companionDrones = new List<CompanionDroneUnit>();
         private readonly List<FloatingDamagePopup> _damagePopups = new List<FloatingDamagePopup>();
@@ -352,6 +365,7 @@ namespace IdhHarness
             BuildFirstPersonRig();
             IdhProceduralPbr.ApplyHighFidelitySkybox(_fpsCamera);
             IdhCinematicLighting.ApplyAaaLightingAndPostFx(_fpsCamera);
+            _fx.AttachCanyonDustAtmosphere(_playerRoot);
             InitGrappleLineAndAnchor();
             StartFiniteWave(1);
             LockCursor(true);
@@ -458,6 +472,7 @@ namespace IdhHarness
             UpdatePlayerGrenades();
             UpdateAmmoDrops();
             UpdateSyphonOrbs();
+            UpdateScrapPartDrops();
             UpdateTurretsAndCompanions();
             UpdateDamagePopups();
             UpdateEnemiesAndProjectiles();
@@ -568,7 +583,8 @@ namespace IdhHarness
             float bestHpDist = 5.4f;
             foreach (var hp in _turretHardpoints)
             {
-                if (hp.Level >= 3) continue;
+                bool canInteract = hp.Level < 3 || hp.IsWrecked || (hp.Level > 0 && hp.Hp < hp.MaxHp);
+                if (!canInteract) continue;
                 float d = Vector3.Distance(p, hp.Position);
                 if (d < bestHpDist) { bestHpDist = d; _nearbyHardpoint = hp; }
             }
@@ -614,30 +630,92 @@ namespace IdhHarness
 
         private int TurretActionCost(int currentLevel)
         {
-            if (currentLevel == 0) return 240;
-            if (currentLevel == 1) return 380;
-            return 560;
+            // Global escalating deploy cost so you CANNOT buy all 6 turrets by Wave 4!
+            if (currentLevel == 0) return 450 + ActiveTurretCount() * 320;
+            if (currentLevel == 1) return 650;
+            return 1250;
         }
 
-        private void TryBuildOrUpgradeTurret(TurretHardpoint hp)
-        {
-            if (hp.Level >= 3) { PushFeed(hp.Name + " already at MAX MK 3"); return; }
-            int cost = TurretActionCost(hp.Level);
-            if (!SpendShards(cost)) { PushFeed("Need " + cost + " Shards for " + hp.Name); return; }
+        private static int TurretMaxHpForLevel(int lvl) => lvl == 1 ? 140 : (lvl == 2 ? 230 : 340);
 
-            hp.Level++;
+        private void RebuildTurretVisual(TurretHardpoint hp)
+        {
             if (hp.TurretVisual != null) Destroy(hp.TurretVisual);
+            if (hp.IsWrecked)
+            {
+                hp.TurretVisual = IdhHighFidelityMeshes.CreateTurretWreckVisual(_darkMetalMat);
+                hp.TurretVisual.transform.position = hp.Position;
+                hp.TurretHead = null;
+                return;
+            }
             Color glowCol = hp.Level == 1 ? new Color(0.16f, 0.90f, 1.0f)
                 : (hp.Level == 2 ? new Color(0.22f, 0.96f, 0.58f) : new Color(1.0f, 0.78f, 0.22f));
             hp.TurretVisual = IdhHighFidelityMeshes.CreateSentryTurretVisual(_metalPadMat, _darkMetalMat, glowCol, out Transform head);
             hp.TurretVisual.transform.position = hp.Position;
             hp.TurretVisual.transform.localScale = Vector3.one * (1.0f + (hp.Level - 1) * 0.14f);
             hp.TurretHead = head;
+        }
+
+        private void TryBuildOrUpgradeTurret(TurretHardpoint hp)
+        {
+            // 1. Rebuild a DESTROYED turret wreck using Scrap Parts (4 Parts, zero Shards!)
+            if (hp.IsWrecked)
+            {
+                const int rebuildParts = 4;
+                if (_scrapParts < rebuildParts) { PushFeed("Need " + rebuildParts + " Scrap Parts to rebuild " + hp.Name + " (Have " + _scrapParts + ")"); return; }
+                _scrapParts -= rebuildParts;
+                hp.IsWrecked = false;
+                hp.MaxHp = TurretMaxHpForLevel(hp.Level);
+                hp.Hp = hp.MaxHp;
+                RebuildTurretVisual(hp);
+                _fx.PlayTurretRepair();
+                _fx.SpawnShockwave(hp.Position, new Color(0.22f, 0.96f, 0.58f), 11f);
+                PushFeed("⚙ REBUILT " + hp.Name + " SENTRY MK " + hp.Level + " (-" + rebuildParts + " Parts)");
+                return;
+            }
+
+            // 2. Repair a DAMAGED active turret using Scrap Parts (2 Parts -> 100% HP!)
+            if (hp.Level > 0 && hp.Hp < hp.MaxHp)
+            {
+                const int repairParts = 2;
+                if (_scrapParts < repairParts) { PushFeed("Need " + repairParts + " Scrap Parts to repair " + hp.Name + " (Have " + _scrapParts + ")"); return; }
+                _scrapParts -= repairParts;
+                hp.Hp = hp.MaxHp;
+                _fx.PlayTurretRepair();
+                _fx.SpawnShatterBurst(hp.Position + Vector3.up * 1.6f, new Color(0.22f, 0.96f, 0.58f), 10);
+                PushFeed("⚙ REPAIRED " + hp.Name + " SENTRY TO 100% (-" + repairParts + " Parts)");
+                return;
+            }
+
+            // 3. Deploy new turret or Upgrade healthy turret with escalating Shards!
+            if (hp.Level >= 3) { PushFeed(hp.Name + " already at MAX MK 3"); return; }
+            int cost = TurretActionCost(hp.Level);
+            if (!SpendShards(cost)) { PushFeed("Need " + cost + " Shards for " + hp.Name); return; }
+
+            hp.Level++;
+            hp.IsWrecked = false;
+            hp.MaxHp = TurretMaxHpForLevel(hp.Level);
+            hp.Hp = hp.MaxHp;
+            RebuildTurretVisual(hp);
             if (hp.Level == 1) _runTurretsBuilt++;
 
             _fx.PlayPowerup();
-            _fx.SpawnShockwave(hp.Position, glowCol, 12f);
-            PushFeed("★ " + hp.Name + " SENTRY ONLINE (MK " + hp.Level + ")");
+            _fx.SpawnShockwave(hp.Position, new Color(0.16f, 0.92f, 1.0f), 12f);
+            PushFeed("★ " + hp.Name + " SENTRY ONLINE (MK " + hp.Level + " · " + hp.MaxHp + " Armor)");
+        }
+
+        private void DamageTurret(TurretHardpoint hp, int dmg, Vector3 hitPos)
+        {
+            if (hp == null || hp.Level <= 0 || hp.IsWrecked) return;
+            hp.Hp = Mathf.Max(0, hp.Hp - dmg);
+            _fx.SpawnShatterBurst(hitPos, new Color(1.0f, 0.62f, 0.16f), 6);
+            if (hp.Hp <= 0)
+            {
+                hp.IsWrecked = true;
+                RebuildTurretVisual(hp);
+                _fx.SpawnRealExplosion(hp.Position + Vector3.up * 1.5f, new Color(1.0f, 0.36f, 0.12f), 9f, true);
+                PushFeed("⚠ " + hp.Name + " SENTRY DESTROYED! Scavenge 4 Scrap Parts to rebuild");
+            }
         }
 
         private void TryUnlockWingGate(IdhWingGate gate)
@@ -716,23 +794,23 @@ namespace IdhHarness
             float t = Time.time;
             float dt = Time.deltaTime;
 
-            // 1. Update Placed Archway & Hub Auto-Sentry Turrets
+            // 1. Update Placed Archway & Hub Auto-Sentry Turrets (balanced support DPS, disabled when wrecked!)
             foreach (var hp in _turretHardpoints)
             {
-                if (hp.Level <= 0 || hp.TurretHead == null) continue;
-                IdhEnemyUnit target = FindNearestEnemy(hp.Position, 58f);
+                if (hp.Level <= 0 || hp.IsWrecked || hp.TurretHead == null) continue;
+                IdhEnemyUnit target = FindNearestEnemy(hp.Position, 52f);
                 if (target != null)
                 {
                     Vector3 aimPos = target.transform.position + (target.IsGroundUnit() ? Vector3.up * 1.6f : Vector3.zero);
                     Vector3 dir = aimPos - hp.TurretHead.position;
                     if (dir.sqrMagnitude > 0.01f)
-                        hp.TurretHead.rotation = Quaternion.Slerp(hp.TurretHead.rotation, Quaternion.LookRotation(dir.normalized), 12f * dt);
+                        hp.TurretHead.rotation = Quaternion.Slerp(hp.TurretHead.rotation, Quaternion.LookRotation(dir.normalized), 10f * dt);
 
                     if (t >= hp.NextFireAt)
                     {
-                        float fireRate = hp.Level == 1 ? 0.52f : (hp.Level == 2 ? 0.34f : 0.22f);
+                        float fireRate = hp.Level == 1 ? 0.78f : (hp.Level == 2 ? 0.54f : 0.36f);
                         hp.NextFireAt = t + fireRate;
-                        int dmg = Mathf.RoundToInt((hp.Level + 1) * (1f + (_waveNumber - 1) * 0.14f));
+                        int dmg = Mathf.RoundToInt(hp.Level * (1f + (_waveNumber - 1) * 0.10f));
                         Color beamCol = hp.Level == 3 ? new Color(1f, 0.80f, 0.24f) : new Color(0.16f, 0.92f, 1f);
                         Vector3 muzzle = hp.TurretHead.position + hp.TurretHead.forward * 1.6f;
                         SpawnLaserTracer(muzzle, aimPos, beamCol, 0.06f);
@@ -797,8 +875,23 @@ namespace IdhHarness
         private int ActiveTurretCount()
         {
             int c = 0;
-            for (int i = 0; i < _turretHardpoints.Count; i++) if (_turretHardpoints[i].Level > 0) c++;
+            for (int i = 0; i < _turretHardpoints.Count; i++)
+                if (_turretHardpoints[i].Level > 0 && !_turretHardpoints[i].IsWrecked) c++;
             return c;
+        }
+
+        private TurretHardpoint FindNearestActiveTurret(Vector3 origin, float maxRange)
+        {
+            TurretHardpoint best = null;
+            float bestSq = maxRange * maxRange;
+            for (int i = 0; i < _turretHardpoints.Count; i++)
+            {
+                var hp = _turretHardpoints[i];
+                if (hp.Level <= 0 || hp.IsWrecked) continue;
+                float sq = (hp.Position - origin).sqrMagnitude;
+                if (sq < bestSq) { bestSq = sq; best = hp; }
+            }
+            return best;
         }
 
         private void RefreshRifleVisuals()
@@ -1017,17 +1110,23 @@ namespace IdhHarness
                 }
             }
 
-            // [F] = GRAPPLING HOOK!
+            // [F] = GROUNDED GRAPPLING HOOK (ONLY attaches to solid terrain/structures <= 64m & <= 26m altitude — ZERO skybox grapple!)
             if (Input.GetKeyDown(KeyCode.F) && Time.time >= _nextGrappleTime)
             {
                 Ray ray = _fpsCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-                _grapplePoint = Physics.Raycast(ray, out RaycastHit hit, 105f)
-                    ? hit.point
-                    : ray.origin + ray.direction * 38f + Vector3.up * 5f;
-                _isGrappling = true;
-                _nextGrappleTime = Time.time + GrappleCooldownDuration();
-                _fx.PlayGrapple();
-                _fx.SpawnShatterBurst(_grapplePoint, new Color(0.20f, 0.95f, 1f), 10);
+                if (Physics.Raycast(ray, out RaycastHit hit, 64f) && hit.point.y <= 26f)
+                {
+                    _grapplePoint = hit.point;
+                    _isGrappling = true;
+                    _nextGrappleTime = Time.time + GrappleCooldownDuration();
+                    _fx.PlayGrapple();
+                    _fx.SpawnShatterBurst(_grapplePoint, new Color(0.20f, 0.95f, 1f), 10);
+                }
+                else
+                {
+                    _fx.PlayNoGrappleClick();
+                    PushFeed("Grapple requires a solid surface within 64m (cannot grapple sky)");
+                }
             }
 
             if (Input.GetKeyUp(KeyCode.F) || Input.GetKeyDown(KeyCode.Space))
@@ -1208,8 +1307,17 @@ namespace IdhHarness
             if (_isGrappling)
             {
                 Vector3 toAnchor = _grapplePoint - _playerRoot.position;
-                if (toAnchor.magnitude < 4.5f) { _isGrappling = false; _velocity.y = Mathf.Max(_velocity.y, 8.5f); }
-                else { _velocity = Vector3.Lerp(_velocity, toAnchor.normalized * 36f + Vector3.up * 5.0f, 7f * Time.deltaTime); }
+                if (toAnchor.magnitude < 4.5f || _playerRoot.position.y > 25f)
+                {
+                    _isGrappling = false;
+                    _velocity.y = Mathf.Clamp(_velocity.y, 0f, 7.2f);
+                }
+                else
+                {
+                    Vector3 pull = toAnchor.normalized * 32f + Vector3.up * 3.0f;
+                    pull.y = Mathf.Min(pull.y, 11.5f);
+                    _velocity = Vector3.Lerp(_velocity, pull, 7f * Time.deltaTime);
+                }
             }
             else if (Time.time < _dashActiveUntil)
             {
@@ -1221,20 +1329,24 @@ namespace IdhHarness
                 _velocity.x = Mathf.Lerp(_velocity.x, wishMove.x, blend * Time.deltaTime);
                 _velocity.z = Mathf.Lerp(_velocity.z, wishMove.z, blend * Time.deltaTime);
 
+                float localGroundY = IdhProceduralPbr.SampleTerrainHeight(_playerRoot.position.x, _playerRoot.position.z, _sectorPositions);
+                float altitudeAboveGround = _playerRoot.position.y - localGroundY;
+
                 if (grounded)
                 {
                     if (_velocity.y < -2f) _velocity.y = -2f;
-                    if (Input.GetKeyDown(KeyCode.Space)) { _velocity.y = _upgTurboJetpack ? 12.2f : 9.8f; _fx.PlayJump(); }
+                    if (Input.GetKeyDown(KeyCode.Space)) { _velocity.y = _upgTurboJetpack ? 10.6f : 8.8f; _fx.PlayJump(); }
                 }
-                else if (Input.GetKey(KeyCode.Space) && _jetpackFuel > 2f)
+                else if (Input.GetKey(KeyCode.Space) && _jetpackFuel > 2f && altitudeAboveGround < (_upgTurboJetpack ? 14.0f : 10.5f))
                 {
+                    // Tactical Jump-Pack (lets you reach balconies & dodge blasts, NOT fly over 31m canyon walls!)
                     jetpackingNow = true;
-                    _velocity.y = Mathf.Lerp(_velocity.y, _upgTurboJetpack ? 11.2f : 8.2f, 6.5f * Time.deltaTime);
-                    _jetpackFuel = Mathf.Max(0f, _jetpackFuel - (_upgTurboJetpack ? 26f : 38f) * Time.deltaTime);
+                    _velocity.y = Mathf.Lerp(_velocity.y, _upgTurboJetpack ? 6.4f : 4.6f, 6.0f * Time.deltaTime);
+                    _jetpackFuel = Mathf.Max(0f, _jetpackFuel - (_upgTurboJetpack ? 44f : 60f) * Time.deltaTime);
                 }
                 else
                 {
-                    _velocity.y -= 23f * Time.deltaTime;
+                    _velocity.y -= 25f * Time.deltaTime;
                 }
             }
 
@@ -1264,6 +1376,15 @@ namespace IdhHarness
                 _playerRoot.position = new Vector3(p.x, terrainY + 1.05f, p.z);
                 _cc.enabled = true;
                 if (_velocity.y < 0f) _velocity.y = 0f;
+            }
+            // Hard canyon airspace ceiling so players can never grapple/fly into the stratosphere & derender the map!
+            if (_playerRoot.position.y > 27.5f)
+            {
+                _cc.enabled = false;
+                _playerRoot.position = new Vector3(_playerRoot.position.x, 27.5f, _playerRoot.position.z);
+                _cc.enabled = true;
+                if (_velocity.y > 0f) _velocity.y = 0f;
+                _isGrappling = false;
             }
             Vector2 horiz = new Vector2(_playerRoot.position.x, _playerRoot.position.z);
             if (horiz.magnitude > 142f)
@@ -1544,6 +1665,7 @@ namespace IdhHarness
             _waveNumber = 1;
             _score = 0;
             _carriedShards = 150;
+            _scrapParts = 0;
             _runKills = 0;
             _runCrits = 0;
             _runTurretsBuilt = 0;
@@ -1572,6 +1694,8 @@ namespace IdhHarness
             _ammoDrops.Clear();
             foreach (var orb in _syphonOrbs) if (orb.Go != null) Destroy(orb.Go);
             _syphonOrbs.Clear();
+            foreach (var sp in _scrapPartDrops) if (sp.Go != null) Destroy(sp.Go);
+            _scrapPartDrops.Clear();
             foreach (var e in _enemies) if (e != null) Destroy(e.gameObject);
             _enemies.Clear();
             foreach (var dr in _companionDrones) if (dr.Go != null) Destroy(dr.Go);
@@ -1579,6 +1703,9 @@ namespace IdhHarness
             foreach (var hp in _turretHardpoints)
             {
                 hp.Level = 0;
+                hp.Hp = 0;
+                hp.MaxHp = 0;
+                hp.IsWrecked = false;
                 if (hp.TurretVisual != null) { Destroy(hp.TurretVisual); hp.TurretVisual = null; hp.TurretHead = null; }
             }
             foreach (var ped in _pedestals)
@@ -1628,7 +1755,7 @@ namespace IdhHarness
 
             if (_cc.isGrounded)
             {
-                float jpRegen = _upgTurboJetpack ? 68f : 38f;
+                float jpRegen = _upgTurboJetpack ? 44f : 28f;
                 _jetpackFuel = Mathf.Min(100f, _jetpackFuel + jpRegen * Time.deltaTime);
             }
         }
@@ -2197,7 +2324,7 @@ namespace IdhHarness
             cam.transform.localPosition = new Vector3(0f, 0.72f, 0f);
             cam.fieldOfView = _baseFov;
             cam.nearClipPlane = 0.05f;
-            cam.farClipPlane = 650f;
+            cam.farClipPlane = 1600f;
             _fpsCamera = cam;
 
             _gunHipPos = new Vector3(0.26f, -0.24f, 0.46f);
@@ -2363,6 +2490,47 @@ namespace IdhHarness
                     _fx.SpawnShatterBurst(o.Position, new Color(0.20f, 0.96f, 0.58f), 6);
                     Destroy(o.Go);
                     _syphonOrbs.RemoveAt(i);
+                }
+            }
+        }
+
+        private void SpawnScrapPartDrop(Vector3 worldPos, int amount)
+        {
+            float groundY = IdhProceduralPbr.SampleTerrainHeight(worldPos.x, worldPos.z, _sectorPositions) + 0.72f;
+            Vector3 dropPos = new Vector3(worldPos.x, groundY, worldPos.z);
+            var go = IdhHighFidelityMeshes.CreateScrapPartPickupVisual(_metalPadMat, new Color(1.0f, 0.62f, 0.16f));
+            go.transform.position = dropPos;
+            _scrapPartDrops.Add(new ScrapPartPickup { Go = go, Position = dropPos, Amount = amount, ExpireAt = Time.time + 50f });
+        }
+
+        private void UpdateScrapPartDrops()
+        {
+            float t = Time.time;
+            float dt = Time.deltaTime;
+            for (int i = _scrapPartDrops.Count - 1; i >= 0; i--)
+            {
+                var sp = _scrapPartDrops[i];
+                if (sp.Go == null || t >= sp.ExpireAt)
+                {
+                    if (sp.Go != null) Destroy(sp.Go);
+                    _scrapPartDrops.RemoveAt(i);
+                    continue;
+                }
+                Vector3 toPlayer = (_playerRoot.position + Vector3.up * 0.4f) - sp.Position;
+                float dist = toPlayer.magnitude;
+                if (dist < 7.5f) sp.Position += toPlayer.normalized * (15f * dt);
+
+                sp.Go.transform.Rotate(Vector3.up, 125f * dt, Space.World);
+                sp.Go.transform.position = sp.Position + Vector3.up * (Mathf.Sin(t * 3.8f + i) * 0.15f);
+
+                if (dist < 2.6f)
+                {
+                    _scrapParts += sp.Amount;
+                    _fx.PlayPowerup();
+                    _fx.SpawnShatterBurst(sp.Position, new Color(1.0f, 0.62f, 0.16f), 6);
+                    PushFeed("+" + sp.Amount + " SCRAP PARTS (Total " + _scrapParts + " · Repair/Rebuild Turrets)");
+                    Destroy(sp.Go);
+                    _scrapPartDrops.RemoveAt(i);
                 }
             }
         }
@@ -2573,11 +2741,29 @@ namespace IdhHarness
                     impactPt = nextPos;
                 }
 
+                // Enemy bolts & mortar shells also hit and damage active Auto-Sentry Turrets!
+                TurretHardpoint hitTurret = null;
+                if (!impacted)
+                {
+                    for (int th = 0; th < _turretHardpoints.Count; th++)
+                    {
+                        var hp = _turretHardpoints[th];
+                        if (hp.Level <= 0 || hp.IsWrecked) continue;
+                        if (Vector3.Distance(nextPos, hp.Position + Vector3.up * 1.6f) < 2.2f)
+                        {
+                            impacted = true;
+                            impactPt = nextPos;
+                            hitTurret = hp;
+                            break;
+                        }
+                    }
+                }
+
                 if (impacted)
                 {
                     if (p.IsImpactBomb)
                     {
-                        // FULL MULTI-LAYER EXPLOSION ON IMPACT + REAL AoE BLAST DAMAGE TO PLAYER!
+                        // FULL MULTI-LAYER EXPLOSION ON IMPACT + REAL AoE BLAST DAMAGE TO PLAYER & TURRETS!
                         _fx.SpawnRealExplosion(impactPt, new Color(1.0f, 0.44f, 0.10f), p.BlastRadius, true);
                         float dToPlayer = Vector3.Distance(impactPt, _playerRoot.position);
                         if (dToPlayer <= p.BlastRadius && !IsPlayerInSafeHouse())
@@ -2587,11 +2773,20 @@ namespace IdhHarness
                             Vector3 push = (_playerRoot.position - impactPt).normalized;
                             _velocity += (push * 11f + Vector3.up * 6f);
                         }
+                        for (int th = 0; th < _turretHardpoints.Count; th++)
+                        {
+                            var hp = _turretHardpoints[th];
+                            if (hp.Level <= 0 || hp.IsWrecked) continue;
+                            float dtTurret = Vector3.Distance(impactPt, hp.Position);
+                            if (dtTurret <= p.BlastRadius + 2.0f)
+                                DamageTurret(hp, p.Damage, hp.Position + Vector3.up * 1.5f);
+                        }
                         if (dToPlayer < 26f) _cameraShake = Mathf.Max(_cameraShake, 0.42f);
                     }
                     else
                     {
-                        if (playerDist < 1.5f) DamagePlayer(p.Damage);
+                        if (hitTurret != null) DamageTurret(hitTurret, p.Damage, impactPt);
+                        else if (playerDist < 1.5f) DamagePlayer(p.Damage);
                         _fx.SpawnShatterBurst(impactPt, new Color(1f, 0.35f, 0.12f), 5);
                     }
                     Destroy(p.Go);
@@ -2792,7 +2987,17 @@ namespace IdhHarness
         private void FireSwarmAttack(IdhEnemyUnit unit)
         {
             Vector3 origin = unit.transform.position + (unit.IsGroundUnit() ? Vector3.up * 1.8f : Vector3.zero);
-            Vector3 aim = (_playerRoot.position + Vector3.up * 0.4f - origin).normalized;
+            // Enemies actively target nearby Auto-Sentry Turrets to destroy player defenses!
+            Vector3 targetPos = _playerRoot.position + Vector3.up * 0.4f;
+            var nearTurret = FindNearestActiveTurret(origin, 32f);
+            if (nearTurret != null)
+            {
+                float dTurret = Vector3.Distance(origin, nearTurret.Position);
+                float dPlayer = Vector3.Distance(origin, _playerRoot.position);
+                if (dTurret < dPlayer || UnityEngine.Random.value < 0.42f)
+                    targetPos = nearTurret.Position + Vector3.up * 1.6f;
+            }
+            Vector3 aim = (targetPos - origin).normalized;
             float speedScale = 1f + (_waveNumber - 1) * 0.08f;
 
             _fx.PlayEnemyFireAt(origin, unit.Kind == EnemyKind.MiniBossGunship || unit.Kind == EnemyKind.GroundJuggernaut);
@@ -2804,8 +3009,7 @@ namespace IdhHarness
             }
             else if (unit.Kind == EnemyKind.GroundJuggernaut)
             {
-                // Heavy slow mortar/plasma blast!
-                SpawnDropBomb(origin + Vector3.up * 0.8f, ComputeBallisticVelocity(origin + Vector3.up * 0.8f, _playerRoot.position, 1.15f, 18.5f), 18, 5.2f);
+                SpawnDropBomb(origin + Vector3.up * 0.8f, ComputeBallisticVelocity(origin + Vector3.up * 0.8f, targetPos, 1.15f, 18.5f), 18, 5.2f);
             }
             else if (unit.Kind == EnemyKind.GroundRobot)
             {
@@ -2900,22 +3104,35 @@ namespace IdhHarness
             {
                 _runCrits++;
                 damage = Mathf.Max(damage + 1, Mathf.RoundToInt(damage * 2.5f));
-                _fx.SpawnShatterBurst(hitPoint, new Color(1f, 0.88f, 0.20f), 10);
+                _fx.SpawnShatterBurst(hitPoint, new Color(1f, 0.88f, 0.20f), 12);
+                _fx.PlayCritHit();
             }
             else if (unit.Kind == EnemyKind.GroundJuggernaut && !explosiveBypassShield)
             {
-                Vector3 toShooter = (_playerRoot.position - unit.transform.position).normalized;
-                if (Vector3.Dot(unit.transform.forward, toShooter) > 0.45f)
+                // Frontal Energy Riot Shield COMPLETELY BLOCKS bullets (0 damage!) — flank, headshot, or grenade!
+                Vector3 toShooter = (_playerRoot.position - unit.transform.position);
+                toShooter.y = 0f;
+                if (toShooter.sqrMagnitude > 0.01f && Vector3.Dot(unit.transform.forward, toShooter.normalized) > 0.38f)
                 {
-                    damage = Mathf.Max(1, damage / 2);
-                    _fx.SpawnShatterBurst(hitPoint, new Color(1f, 0.55f, 0.14f), 6);
+                    _fx.SpawnShatterBurst(hitPoint, new Color(1f, 0.52f, 0.12f), 12);
+                    _fx.PlayShieldBlockedAt(hitPoint);
+                    _damagePopups.Add(new FloatingDamagePopup
+                    {
+                        WorldPos = hitPoint + Vector3.up * 0.55f,
+                        Text = "SHIELD BLOCKED",
+                        Color = new Color(1.0f, 0.55f, 0.16f),
+                        BornAt = Time.time,
+                        Duration = 0.85f,
+                        IsCrit = false
+                    });
+                    return;
                 }
             }
 
             unit.Hp -= damage;
-            unit.FlashUntil = Time.time + 0.10f;
+            unit.FlashUntil = Time.time + 0.11f;
             foreach (var r in unit.Renderers) if (r != null) r.material.color = Color.white;
-            if (!isCrit) _fx.SpawnShatterBurst(hitPoint, new Color(1f, 0.78f, 0.2f), 5);
+            if (!isCrit) _fx.SpawnShatterBurst(hitPoint, unit.IsBoss() ? new Color(1f, 0.86f, 0.36f) : new Color(1f, 0.78f, 0.2f), unit.IsBoss() ? 11 : 6);
 
             // Spawn rising `-Damage` / `-XX CRIT!` floating subtraction popup!
             _damagePopups.Add(new FloatingDamagePopup
@@ -2963,7 +3180,7 @@ namespace IdhHarness
             }
 
             if (unit.Hp <= 0) DestroyEnemyNow(unit, isCrit);
-            else _fx.PlayEnemyHurt();
+            else if (!isCrit) _fx.PlayArmorHit(hitPoint, unit.IsBoss() || unit.Kind == EnemyKind.GroundJuggernaut || unit.Kind == EnemyKind.MiniBossGunship);
         }
 
         private void DestroyEnemyNow(IdhEnemyUnit unit, bool killedByCrit)
@@ -2980,23 +3197,28 @@ namespace IdhHarness
                 _fx.SpawnRealExplosion(pos, new Color(1f, 0.32f, 0.14f), 14f, true);
                 _hullHp = MaxHull();
                 _shieldHp = MaxShield();
-                SpawnAmmoDrop(pos, 64);
+                SpawnAmmoDrop(pos, 56);
                 SpawnSyphonOrb(pos + Vector3.right * 1.5f);
+                SpawnScrapPartDrop(pos - Vector3.right * 1.5f, 3);
                 RegisterComboAndRewards(1400, 220);
-                PushFeed("🏆 BOSS VANQUISHED! +220 Shards · Full Restore · Ammo & Syphon Dropped");
+                PushFeed("🏆 BOSS VANQUISHED! +220 Shards · +3 Scrap Parts · Full Restore");
             }
             else if (kind == EnemyKind.MiniBossGunship || kind == EnemyKind.GroundJuggernaut)
             {
                 _fx.SpawnRealExplosion(pos, new Color(1f, 0.50f, 0.14f), 7.5f, true);
-                SpawnAmmoDrop(pos, 32);
-                SpawnSyphonOrb(pos);
+                if (UnityEngine.Random.value < 0.55f) SpawnAmmoDrop(pos, UnityEngine.Random.Range(22, 36));
+                SpawnSyphonOrb(pos + Vector3.forward * 0.8f);
+                SpawnScrapPartDrop(pos - Vector3.forward * 0.8f, 2);
                 RegisterComboAndRewards(360, 65);
             }
             else
             {
                 _fx.SpawnRealExplosion(pos, new Color(1f, 0.56f, 0.18f), 4.5f, true);
-                if (UnityEngine.Random.value < 0.48f) SpawnAmmoDrop(pos, 22);
-                if (killedByCrit || (_hullHp < MaxHull() * 0.80f && UnityEngine.Random.value < 0.42f))
+                // Randomized ammo drops (22% chance, NOT guaranteed every kill!)
+                if (UnityEngine.Random.value < 0.22f) SpawnAmmoDrop(pos, UnityEngine.Random.Range(12, 26));
+                // Scrap Parts drop for maintaining & rebuilding turrets!
+                if (UnityEngine.Random.value < 0.42f) SpawnScrapPartDrop(pos + Vector3.right * 0.6f, 1);
+                if (killedByCrit || (_hullHp < MaxHull() * 0.78f && UnityEngine.Random.value < 0.35f))
                     SpawnSyphonOrb(pos);
                 RegisterComboAndRewards(140, killedByCrit ? 35 : 25);
             }
@@ -3175,21 +3397,67 @@ namespace IdhHarness
 
             foreach (var hp in _turretHardpoints)
             {
+                // Project friendly cyan/gold armor bar above active Turrets!
+                if (hp.Level > 0 && !hp.IsWrecked && hp.MaxHp > 0 && (hp.Hp < hp.MaxHp || _nearbyHardpoint == hp))
+                {
+                    Vector3 barSp = _fpsCamera.WorldToScreenPoint(hp.Position + Vector3.up * 3.2f);
+                    if (barSp.z > 0f && barSp.z < 55f)
+                    {
+                        _enemyBarBuf.Add(new IdhGameHud.EnemyHealthBar
+                        {
+                            ScreenPos = new Vector2(barSp.x, barSp.y),
+                            Fill01 = Mathf.Clamp01(hp.Hp / (float)hp.MaxHp),
+                            Width = 68f,
+                            IsBoss = false,
+                            IsFriendly = true
+                        });
+                    }
+                }
+
                 Vector3 sp = _fpsCamera.WorldToScreenPoint(hp.Position + Vector3.up * 2.6f);
                 if (sp.z > 0f && sp.z < 34f)
                 {
                     bool near = (_nearbyHardpoint == hp);
-                    string hpTitle = hp.Level == 0
-                        ? ("TURRET HARDPOINT · " + TurretActionCost(0) + " Shards")
-                        : (hp.Level < 3
-                            ? (hp.Name + " SENTRY MK" + hp.Level + " -> MK" + (hp.Level + 1) + " · " + TurretActionCost(hp.Level))
-                            : (hp.Name + " SENTRY MK3 [MAX]"));
+                    string hpTitle;
+                    string hpSub;
+                    Color hpAccent;
+                    if (hp.IsWrecked)
+                    {
+                        hpTitle = hp.Name + " SENTRY DESTROYED · 4 Parts";
+                        hpSub = "Press [E] with 4 Scrap Parts to rebuild MK " + hp.Level;
+                        hpAccent = new Color(1.0f, 0.34f, 0.24f);
+                    }
+                    else if (hp.Level > 0 && hp.Hp < hp.MaxHp)
+                    {
+                        hpTitle = hp.Name + " SENTRY (" + hp.Hp + "/" + hp.MaxHp + ") · 2 Parts";
+                        hpSub = "Press [E] with 2 Scrap Parts to repair to 100%";
+                        hpAccent = new Color(1.0f, 0.72f, 0.20f);
+                    }
+                    else if (hp.Level == 0)
+                    {
+                        hpTitle = "TURRET HARDPOINT · " + TurretActionCost(0) + " Shards";
+                        hpSub = "Deploy automated choke-point sentry (escalating price)";
+                        hpAccent = near ? new Color(0.22f, 0.96f, 0.58f) : new Color(0.18f, 0.92f, 1.0f);
+                    }
+                    else if (hp.Level < 3)
+                    {
+                        hpTitle = hp.Name + " SENTRY MK" + hp.Level + " -> MK" + (hp.Level + 1) + " · " + TurretActionCost(hp.Level);
+                        hpSub = "Healthy (" + hp.Hp + "/" + hp.MaxHp + " Armor) · Upgrade firepower & armor";
+                        hpAccent = near ? new Color(0.22f, 0.96f, 0.58f) : new Color(0.18f, 0.92f, 1.0f);
+                    }
+                    else
+                    {
+                        hpTitle = hp.Name + " SENTRY MK3 [MAX]";
+                        hpSub = "Armor " + hp.Hp + "/" + hp.MaxHp;
+                        hpAccent = new Color(1.0f, 0.80f, 0.24f);
+                    }
+
                     _worldTagBuf.Add(new IdhGameHud.WorldTag
                     {
                         ScreenPos = new Vector2(sp.x, sp.y),
                         Title = hpTitle,
-                        Subtitle = hp.Level == 0 ? "Automated twin-barrel defense turret" : "Active defense turret",
-                        Accent = near ? new Color(0.22f, 0.96f, 0.58f) : new Color(0.18f, 0.92f, 1.0f),
+                        Subtitle = hpSub,
+                        Accent = hpAccent,
                         Focused = near
                     });
                 }
@@ -3206,12 +3474,27 @@ namespace IdhHarness
             }
             else if (_nearbyHardpoint != null && _aimedTarget == null)
             {
-                int cost = TurretActionCost(_nearbyHardpoint.Level);
-                promptTitle = _nearbyHardpoint.Level == 0
-                    ? ("[E] DEPLOY AUTO-SENTRY TURRET (" + cost + " Shards)")
-                    : ("[E] UPGRADE SENTRY TO MK " + (_nearbyHardpoint.Level + 1) + " (" + cost + " Shards)");
-                promptSub = _nearbyHardpoint.Name + " Choke Point Automated Defense";
-                promptAccent = new Color(0.18f, 0.92f, 1.0f);
+                if (_nearbyHardpoint.IsWrecked)
+                {
+                    promptTitle = "[E] REBUILD " + _nearbyHardpoint.Name + " SENTRY (4 Scrap Parts)";
+                    promptSub = "Have " + _scrapParts + " Scrap Parts · Restores MK " + _nearbyHardpoint.Level;
+                    promptAccent = new Color(1.0f, 0.42f, 0.22f);
+                }
+                else if (_nearbyHardpoint.Level > 0 && _nearbyHardpoint.Hp < _nearbyHardpoint.MaxHp)
+                {
+                    promptTitle = "[E] REPAIR " + _nearbyHardpoint.Name + " SENTRY (2 Scrap Parts)";
+                    promptSub = "Armor " + _nearbyHardpoint.Hp + "/" + _nearbyHardpoint.MaxHp + " · Have " + _scrapParts + " Parts";
+                    promptAccent = new Color(1.0f, 0.76f, 0.20f);
+                }
+                else
+                {
+                    int cost = TurretActionCost(_nearbyHardpoint.Level);
+                    promptTitle = _nearbyHardpoint.Level == 0
+                        ? ("[E] DEPLOY AUTO-SENTRY TURRET (" + cost + " Shards)")
+                        : ("[E] UPGRADE SENTRY TO MK " + (_nearbyHardpoint.Level + 1) + " (" + cost + " Shards)");
+                    promptSub = _nearbyHardpoint.Name + " Choke Point Automated Defense";
+                    promptAccent = new Color(0.18f, 0.92f, 1.0f);
+                }
             }
             else if (_nearbyPedestal != null && _aimedTarget == null)
             {
@@ -3257,6 +3540,7 @@ namespace IdhHarness
                 Score = _score,
                 ComboMultiplier = _comboMultiplier,
                 CarriedShards = _carriedShards,
+                ScrapParts = _scrapParts,
                 ActiveTurrets = ActiveTurretCount(),
                 ActiveDrones = _companionDrones.Count,
 
