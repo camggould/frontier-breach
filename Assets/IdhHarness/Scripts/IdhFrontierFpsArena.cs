@@ -21,7 +21,8 @@ namespace IdhHarness
         ApexDamageRelic,
         MedGel,
         AmmoSupply,
-        WeaponOverclock
+        WeaponOverclock,
+        CompanionDrone
     }
 
     public class IdhMoveTarget : MonoBehaviour
@@ -81,14 +82,15 @@ namespace IdhHarness
     public class IdhFrontierFpsArena : MonoBehaviour
     {
         private const int SectorCount = 10;
-        private const float SectorRingRadius = 44f;
+        private const float SectorRingRadius = 76f;
         private const float SafeHouseRadius = 10.5f;
         private const int MaxSimultaneousEncounters = 4;
         private const float PostDecisionDomeGraceSeconds = 3.0f;
         private const float WaveIntermissionDuration = 10.0f;
         private const float GrenadeCooldownSeconds = 5.0f;
-        private const string PrefsBankKey = "IDH_FRONTIER_BANKED_SHARDS_V8";
-        private const string PrefsHighScoreKey = "IDH_FRONTIER_HIGH_SCORE_V8";
+        private const int MaxCompanionDrones = 2;
+        private const string PrefsBestWaveKey = "IDH_FRONTIER_BEST_WAVE_V9";
+        private const string PrefsHighScoreKey = "IDH_FRONTIER_HIGH_SCORE_V9";
 
         private class ActiveEncounter
         {
@@ -138,6 +140,31 @@ namespace IdhHarness
             public float ExpireAt;
         }
 
+        private class SyphonOrbPickup
+        {
+            public GameObject Go;
+            public Vector3 Position;
+            public float ExpireAt;
+        }
+
+        private class TurretHardpoint
+        {
+            public string Name;
+            public Vector3 Position;
+            public int Level; // 0 = empty pad, 1..3 = active sentry turret
+            public GameObject BaseVisual;
+            public GameObject TurretVisual;
+            public Transform TurretHead;
+            public float NextFireAt;
+        }
+
+        private class CompanionDroneUnit
+        {
+            public GameObject Go;
+            public float OrbitPhase;
+            public float NextFireAt;
+        }
+
         private class FloatingDamagePopup
         {
             public Vector3 WorldPos;
@@ -153,11 +180,9 @@ namespace IdhHarness
             public string Name;
             public Vector3 Center;
             public float Radius;
-            public bool HasBank;
             public int RequiredWingIndex = -1;
             public int SectorIndex = -1;
-            public bool AlwaysOn;
-            public bool RandomTacticalOn;
+            public bool IntermissionOnly;
             public float CountdownEndsAt = -1f;
             public GameObject DomeVisual;
             public Renderer DomeRenderer;
@@ -204,18 +229,19 @@ namespace IdhHarness
         private float _nextGrappleTime;
         private float _nextDashTime;
         private float _dashActiveUntil;
+        private float _dashInvulnUntil;
         private Vector3 _dashDirection;
         private float _nextGrenadeTime;
 
-        // Magazine & Finite Reserve Ammo Management + Infinite MK Weapon Scaling!
+        // Magazine & Finite Reserve Ammo Management + Exponential MK Weapon Scaling
         private int _ammoInMag = 16;
-        private int _reserveAmmo = 96;
+        private int _reserveAmmo = 112;
         private int _weaponMkLevel = 1;
         private bool _isReloading;
         private float _reloadStartedAt;
         private float _reloadFinishesAt;
 
-        // Wave-Scaled Survival, Death, Banking & Finite Wave System
+        // Arcade Horde-Survival Run State (Death = Run Over -> Restart Wave 1!)
         private float _shieldHp = 100f;
         private float _hullHp = 100f;
         private bool _isDead;
@@ -223,10 +249,13 @@ namespace IdhHarness
         private float _jetpackFuel = 100f;
         private float _overdriveUntil;
 
-        private int _carriedShards;
-        private int _bankedShards;
+        private int _carriedShards = 150;
         private int _score;
         private int _highScore;
+        private int _bestWave = 1;
+        private int _runKills;
+        private int _runCrits;
+        private int _runTurretsBuilt;
         private int _comboMultiplier = 1;
         private float _comboExpiresAt;
         private int _waveNumber = 1;
@@ -234,8 +263,7 @@ namespace IdhHarness
         private float _intermissionEndsAt;
         private float _nextWaveSpawnTime;
         private readonly Queue<EnemyKind> _waveSpawnQueue = new Queue<EnemyKind>();
-        private float _nextSafeHouseShuffleAt;
-        private float _passiveShardTimer;
+        private readonly Queue<float> _enemyFireTokens = new Queue<float>();
         private string _deathSummary = "";
 
         private bool _upgRapidPlasma;
@@ -260,6 +288,9 @@ namespace IdhHarness
         private readonly List<EnemyProjectile> _enemyProjectiles = new List<EnemyProjectile>();
         private readonly List<PlayerGrenade> _playerGrenades = new List<PlayerGrenade>();
         private readonly List<AmmoDropPickup> _ammoDrops = new List<AmmoDropPickup>();
+        private readonly List<SyphonOrbPickup> _syphonOrbs = new List<SyphonOrbPickup>();
+        private readonly List<TurretHardpoint> _turretHardpoints = new List<TurretHardpoint>();
+        private readonly List<CompanionDroneUnit> _companionDrones = new List<CompanionDroneUnit>();
         private readonly List<FloatingDamagePopup> _damagePopups = new List<FloatingDamagePopup>();
         private readonly List<InboxItemParams> _inboxItems = new List<InboxItemParams>();
         private bool _inboxOpen;
@@ -275,8 +306,9 @@ namespace IdhHarness
         private IdhEnemyUnit _aimedEnemy;
         private IdhPerkPedestal _nearbyPedestal;
         private IdhWingGate _nearbyGate;
+        private TurretHardpoint _nearbyHardpoint;
         private SafeHouseZone _currentSafeHouse;
-        private string _hudFeed = "RMB ADS · [G] Plasma Grenade · [F] Grapple · [Q] Dash · [B] Bank";
+        private string _hudFeed = "RMB ADS · [G] Grenade · [F] Grapple · [Q] Dash I-Frames · [E] Turrets & Perks · [I] Inbox";
         private float _hudFeedUntil;
         private Texture2D _solidWhiteTex;
 
@@ -296,8 +328,9 @@ namespace IdhHarness
             _client = GetComponent<IdhGameClient>() ?? gameObject.AddComponent<IdhGameClient>();
             _fx = GetComponent<IdhAudioAndVfx>() ?? gameObject.AddComponent<IdhAudioAndVfx>();
 
-            _bankedShards = PlayerPrefs.GetInt(PrefsBankKey, 150);
+            _bestWave = PlayerPrefs.GetInt(PrefsBestWaveKey, 1);
             _highScore = PlayerPrefs.GetInt(PrefsHighScoreKey, 0);
+            _carriedShards = 150;
 
             _solidWhiteTex = new Texture2D(1, 1);
             _solidWhiteTex.SetPixel(0, 0, Color.white);
@@ -316,8 +349,8 @@ namespace IdhHarness
             BuildMultiZoneFrontierWorld();
             BuildFirstPersonRig();
             IdhProceduralPbr.ApplyHighFidelitySkybox(_fpsCamera);
+            IdhCinematicLighting.ApplyAaaLightingAndPostFx(_fpsCamera);
             InitGrappleLineAndAnchor();
-            ShuffleRandomTacticalSafeHouses();
             StartFiniteWave(1);
             LockCursor(true);
         }
@@ -422,6 +455,8 @@ namespace IdhHarness
             UpdateAimAndFire();
             UpdatePlayerGrenades();
             UpdateAmmoDrops();
+            UpdateSyphonOrbs();
+            UpdateTurretsAndCompanions();
             UpdateDamagePopups();
             UpdateEnemiesAndProjectiles();
             UpdateEncountersAndTracers();
@@ -429,6 +464,17 @@ namespace IdhHarness
 
             if (Input.GetKeyDown(KeyCode.Tab))
                 BlinkWarpToHighestPrioritySector();
+
+            // [P] or [F12] captures a crisp in-game screenshot directly to `docs/screenshot.png`!
+            if (Input.GetKeyDown(KeyCode.P) || Input.GetKeyDown(KeyCode.F12))
+            {
+                string docsDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", "docs"));
+                System.IO.Directory.CreateDirectory(docsDir);
+                string outPath = System.IO.Path.Combine(docsDir, "screenshot.png");
+                ScreenCapture.CaptureScreenshot(outPath, 1);
+                Debug.Log("[IDH] Screenshot saved to: " + outPath);
+                PushFeed("📸 Screenshot saved to docs/screenshot.png!");
+            }
 
             if (_rifle != null)
             {
@@ -461,33 +507,17 @@ namespace IdhHarness
             _hudFeedUntil = Time.time + 5.0f;
         }
 
-        // ==================== DYNAMIC SAFE HOUSES ====================
+        // ==================== DYNAMIC SAFE HOUSES (NO CRUTCH DOMES!) & TURRET HARDPOINTS ====================
 
         private bool IsSafeHouseActive(SafeHouseZone sh)
         {
             if (sh.RequiredWingIndex >= 0 && !_wingUnlocked[sh.RequiredWingIndex]) return false;
-            if (sh.AlwaysOn) return true;
+            // Central Hub & Wing Vault domes ONLY power on during Wave Intermission — never a combat crutch!
+            if (sh.IntermissionOnly) return _inWaveIntermission;
+            // Outer Sector domes ONLY power on when an active live Decision is on that sector (+ 3s grace)!
             if (sh.SectorIndex >= 0 && IsSectorOccupied(sh.SectorIndex)) return true;
             if (sh.CountdownEndsAt > Time.time) return true;
-            if (sh.RandomTacticalOn) return true;
             return false;
-        }
-
-        private void ShuffleRandomTacticalSafeHouses()
-        {
-            _nextSafeHouseShuffleAt = Time.time + 36f;
-            var candidates = new List<SafeHouseZone>();
-            foreach (var sh in _safeHouses)
-            {
-                if (sh.SectorIndex >= 0) { sh.RandomTacticalOn = false; candidates.Add(sh); }
-            }
-            int count = UnityEngine.Random.Range(2, 4);
-            for (int i = 0; i < count && candidates.Count > 0; i++)
-            {
-                int pick = UnityEngine.Random.Range(0, candidates.Count);
-                candidates[pick].RandomTacticalOn = true;
-                candidates.RemoveAt(pick);
-            }
         }
 
         private void TriggerPostDecisionCountdown(int sectorIndex)
@@ -496,7 +526,6 @@ namespace IdhHarness
             {
                 if (sh.SectorIndex == sectorIndex)
                 {
-                    sh.RandomTacticalOn = false;
                     sh.CountdownEndsAt = Time.time + PostDecisionDomeGraceSeconds;
                     break;
                 }
@@ -505,8 +534,6 @@ namespace IdhHarness
 
         private void UpdateDynamicSafeHousesAndInteractables()
         {
-            if (Time.time >= _nextSafeHouseShuffleAt) ShuffleRandomTacticalSafeHouses();
-
             float t = Time.time;
             Vector3 p = _playerRoot.position;
             _currentSafeHouse = null;
@@ -535,22 +562,13 @@ namespace IdhHarness
                     _currentSafeHouse = sh;
             }
 
-            if (Input.GetKeyDown(KeyCode.B))
+            _nearbyHardpoint = null;
+            float bestHpDist = 5.4f;
+            foreach (var hp in _turretHardpoints)
             {
-                if (_currentSafeHouse == null || !_currentSafeHouse.HasBank)
-                    PushFeed("Enter Hub, Citadel (W), or Sanctum (S) to [B] Bank Shards");
-                else if (_carriedShards > 0 || _hullHp < MaxHull())
-                {
-                    int bankedNow = _carriedShards;
-                    _bankedShards += bankedNow;
-                    _carriedShards = 0;
-                    _hullHp = Mathf.Min(MaxHull(), _hullHp + MaxHull() * 0.45f);
-                    PlayerPrefs.SetInt(PrefsBankKey, _bankedShards);
-                    PlayerPrefs.Save();
-                    _fx.PlayBank();
-                    _fx.SpawnShockwave(_currentSafeHouse.Center, new Color(1f, 0.85f, 0.25f), 14f);
-                    PushFeed("BANKED +" + bankedNow + " SHARDS · Vault " + _bankedShards + " · Hull Repaired");
-                }
+                if (hp.Level >= 3) continue;
+                float d = Vector3.Distance(p, hp.Position);
+                if (d < bestHpDist) { bestHpDist = d; _nearbyHardpoint = hp; }
             }
 
             _nearbyPedestal = null;
@@ -580,23 +598,44 @@ namespace IdhHarness
             if (Input.GetKeyDown(KeyCode.E) && _aimedTarget == null)
             {
                 if (_nearbyGate != null) TryUnlockWingGate(_nearbyGate);
+                else if (_nearbyHardpoint != null) TryBuildOrUpgradeTurret(_nearbyHardpoint);
                 else if (_nearbyPedestal != null) TryClaimPerkPedestal(_nearbyPedestal);
             }
         }
 
         private bool SpendShards(int cost)
         {
-            if (_carriedShards + _bankedShards < cost) return false;
-            int fromCarried = Mathf.Min(_carriedShards, cost);
-            _carriedShards -= fromCarried;
-            int remainder = cost - fromCarried;
-            if (remainder > 0)
-            {
-                _bankedShards -= remainder;
-                PlayerPrefs.SetInt(PrefsBankKey, _bankedShards);
-                PlayerPrefs.Save();
-            }
+            if (_carriedShards < cost) return false;
+            _carriedShards -= cost;
             return true;
+        }
+
+        private int TurretActionCost(int currentLevel)
+        {
+            if (currentLevel == 0) return 240;
+            if (currentLevel == 1) return 380;
+            return 560;
+        }
+
+        private void TryBuildOrUpgradeTurret(TurretHardpoint hp)
+        {
+            if (hp.Level >= 3) { PushFeed(hp.Name + " already at MAX MK 3"); return; }
+            int cost = TurretActionCost(hp.Level);
+            if (!SpendShards(cost)) { PushFeed("Need " + cost + " Shards for " + hp.Name); return; }
+
+            hp.Level++;
+            if (hp.TurretVisual != null) Destroy(hp.TurretVisual);
+            Color glowCol = hp.Level == 1 ? new Color(0.16f, 0.90f, 1.0f)
+                : (hp.Level == 2 ? new Color(0.22f, 0.96f, 0.58f) : new Color(1.0f, 0.78f, 0.22f));
+            hp.TurretVisual = IdhHighFidelityMeshes.CreateSentryTurretVisual(_metalPadMat, _darkMetalMat, glowCol, out Transform head);
+            hp.TurretVisual.transform.position = hp.Position;
+            hp.TurretVisual.transform.localScale = Vector3.one * (1.0f + (hp.Level - 1) * 0.14f);
+            hp.TurretHead = head;
+            if (hp.Level == 1) _runTurretsBuilt++;
+
+            _fx.PlayPowerup();
+            _fx.SpawnShockwave(hp.Position, glowCol, 12f);
+            PushFeed("★ " + hp.Name + " SENTRY ONLINE (MK " + hp.Level + ")");
         }
 
         private void TryUnlockWingGate(IdhWingGate gate)
@@ -610,14 +649,16 @@ namespace IdhHarness
             PushFeed("★ UNLOCKED " + gate.WingName);
         }
 
-        private int WeaponOverclockCost() => 120 + (_weaponMkLevel - 1) * 90;
-        private float WeaponDamageScale() => 1f + (_weaponMkLevel - 1) * 0.40f;
-        private float GrenadeDamageScale() => 1f + (_weaponMkLevel - 1) * 0.30f;
+        // Exponential Pack-a-Punch Overclock Scaling: stops Wave 16 MK-150 spam while keeping high waves pushable!
+        private int WeaponOverclockCost() => Mathf.RoundToInt(280f * Mathf.Pow(1.85f, _weaponMkLevel - 1));
+        private float WeaponDamageScale() => 1f + (_weaponMkLevel - 1) * 0.34f;
+        private float GrenadeDamageScale() => 1f + (_weaponMkLevel - 1) * 0.28f;
 
         private void TryClaimPerkPedestal(IdhPerkPedestal ped)
         {
             if (ped.Perk == PerkKind.MedGel && _hullHp >= MaxHull()) { PushFeed("Hull already at 100%"); return; }
             if (ped.Perk == PerkKind.AmmoSupply && _reserveAmmo >= MaxReserveAmmo() && _ammoInMag >= MaxMagSize()) { PushFeed("Ammo already full"); return; }
+            if (ped.Perk == PerkKind.CompanionDrone && _companionDrones.Count >= MaxCompanionDrones) { PushFeed("Max " + MaxCompanionDrones + " Companion Drones already active!"); return; }
             int effectiveCost = ped.Perk == PerkKind.WeaponOverclock ? WeaponOverclockCost() : ped.Cost;
             if (!SpendShards(effectiveCost)) { PushFeed("Need " + effectiveCost + " Shards for " + ped.Title); return; }
 
@@ -634,7 +675,11 @@ namespace IdhHarness
                 case PerkKind.WeaponOverclock:
                     _weaponMkLevel++;
                     _ammoInMag = MaxMagSize();
-                    PushFeed("★ RIFLE OVERCLOCKED TO MK " + _weaponMkLevel + "! (+" + Mathf.RoundToInt((_weaponMkLevel - 1) * 40f) + "% Damage)");
+                    PushFeed("★ RIFLE OVERCLOCKED TO MK " + _weaponMkLevel + "! (+" + Mathf.RoundToInt((_weaponMkLevel - 1) * 34f) + "% Damage)");
+                    break;
+                case PerkKind.CompanionDrone:
+                    SpawnCompanionDrone();
+                    PushFeed("★ WINGMAN COMBAT DRONE DEPLOYED (" + _companionDrones.Count + "/" + MaxCompanionDrones + ")!");
                     break;
             }
 
@@ -647,7 +692,111 @@ namespace IdhHarness
             RefreshRifleVisuals();
             _fx.PlayPowerup();
             _fx.SpawnShatterBurst(ped.transform.position + Vector3.up * 1.6f, new Color(0.25f, 1f, 0.7f), 16);
-            PushFeed("EQUIPPED: " + ped.Title);
+            if (ped.Perk != PerkKind.WeaponOverclock && ped.Perk != PerkKind.CompanionDrone)
+                PushFeed("EQUIPPED: " + ped.Title);
+        }
+
+        private void SpawnCompanionDrone()
+        {
+            Color col = _companionDrones.Count == 0 ? new Color(0.18f, 0.94f, 1.0f) : new Color(0.22f, 0.96f, 0.58f);
+            var go = IdhHighFidelityMeshes.CreateCompanionDroneVisual(_metalPadMat, _darkMetalMat, col);
+            go.transform.position = _playerRoot.position + Vector3.up * 2.4f;
+            _companionDrones.Add(new CompanionDroneUnit
+            {
+                Go = go,
+                OrbitPhase = _companionDrones.Count * Mathf.PI,
+                NextFireAt = Time.time + 0.5f
+            });
+        }
+
+        private void UpdateTurretsAndCompanions()
+        {
+            float t = Time.time;
+            float dt = Time.deltaTime;
+
+            // 1. Update Placed Archway & Hub Auto-Sentry Turrets
+            foreach (var hp in _turretHardpoints)
+            {
+                if (hp.Level <= 0 || hp.TurretHead == null) continue;
+                IdhEnemyUnit target = FindNearestEnemy(hp.Position, 58f);
+                if (target != null)
+                {
+                    Vector3 aimPos = target.transform.position + (target.IsGroundUnit() ? Vector3.up * 1.6f : Vector3.zero);
+                    Vector3 dir = aimPos - hp.TurretHead.position;
+                    if (dir.sqrMagnitude > 0.01f)
+                        hp.TurretHead.rotation = Quaternion.Slerp(hp.TurretHead.rotation, Quaternion.LookRotation(dir.normalized), 12f * dt);
+
+                    if (t >= hp.NextFireAt)
+                    {
+                        float fireRate = hp.Level == 1 ? 0.52f : (hp.Level == 2 ? 0.34f : 0.22f);
+                        hp.NextFireAt = t + fireRate;
+                        int dmg = Mathf.RoundToInt((hp.Level + 1) * (1f + (_waveNumber - 1) * 0.14f));
+                        Color beamCol = hp.Level == 3 ? new Color(1f, 0.80f, 0.24f) : new Color(0.16f, 0.92f, 1f);
+                        Vector3 muzzle = hp.TurretHead.position + hp.TurretHead.forward * 1.6f;
+                        SpawnLaserTracer(muzzle, aimPos, beamCol, 0.06f);
+                        _fx.PlayTurretFireAt(muzzle);
+                        DamageEnemy(target, dmg, aimPos, true);
+                    }
+                }
+                else
+                {
+                    hp.TurretHead.Rotate(Vector3.up, 28f * dt, Space.World);
+                }
+            }
+
+            // 2. Update Orbiting Companion Wingman Drones!
+            for (int i = 0; i < _companionDrones.Count; i++)
+            {
+                var dr = _companionDrones[i];
+                if (dr.Go == null) continue;
+                dr.OrbitPhase += 1.35f * dt;
+                Vector3 desired = _playerRoot.position
+                    + new Vector3(Mathf.Cos(dr.OrbitPhase) * 3.4f, 2.25f + Mathf.Sin(t * 3f + i) * 0.35f, Mathf.Sin(dr.OrbitPhase) * 3.4f);
+                dr.Go.transform.position = Vector3.Lerp(dr.Go.transform.position, desired, 6.5f * dt);
+
+                IdhEnemyUnit target = FindNearestEnemy(dr.Go.transform.position, 44f);
+                if (target != null)
+                {
+                    Vector3 aimPos = target.transform.position + (target.IsGroundUnit() ? Vector3.up * 1.5f : Vector3.zero);
+                    Vector3 dir = aimPos - dr.Go.transform.position;
+                    if (dir.sqrMagnitude > 0.01f)
+                        dr.Go.transform.rotation = Quaternion.Slerp(dr.Go.transform.rotation, Quaternion.LookRotation(dir.normalized), 14f * dt);
+
+                    if (t >= dr.NextFireAt)
+                    {
+                        dr.NextFireAt = t + 0.42f;
+                        int dmg = Mathf.Max(1, Mathf.RoundToInt(1.5f * (1f + (_waveNumber - 1) * 0.14f)));
+                        SpawnLaserTracer(dr.Go.transform.position + dr.Go.transform.forward * 0.8f, aimPos, new Color(0.22f, 0.96f, 0.58f), 0.05f);
+                        _fx.PlayTurretFireAt(dr.Go.transform.position);
+                        DamageEnemy(target, dmg, aimPos, true);
+                    }
+                }
+                else
+                {
+                    dr.Go.transform.rotation = Quaternion.Slerp(dr.Go.transform.rotation, _playerRoot.rotation, 4f * dt);
+                }
+            }
+        }
+
+        private IdhEnemyUnit FindNearestEnemy(Vector3 origin, float maxRange)
+        {
+            IdhEnemyUnit best = null;
+            float bestSq = maxRange * maxRange;
+            for (int i = 0; i < _enemies.Count; i++)
+            {
+                var e = _enemies[i];
+                if (e == null || e.Hp <= 0) continue;
+                float sq = (e.transform.position - origin).sqrMagnitude;
+                if (sq < bestSq) { bestSq = sq; best = e; }
+            }
+            return best;
+        }
+
+        private int ActiveTurretCount()
+        {
+            int c = 0;
+            for (int i = 0; i < _turretHardpoints.Count; i++) if (_turretHardpoints[i].Level > 0) c++;
+            return c;
         }
 
         private void RefreshRifleVisuals()
@@ -769,11 +918,17 @@ namespace IdhHarness
             {
                 _inWaveIntermission = true;
                 _intermissionEndsAt = t + WaveIntermissionDuration;
-                int bonus = 90 * _waveNumber;
+                int bonus = 90 + _waveNumber * 20;
                 _carriedShards += bonus;
                 _shieldHp = MaxShield();
+                if (_waveNumber > _bestWave)
+                {
+                    _bestWave = _waveNumber;
+                    PlayerPrefs.SetInt(PrefsBestWaveKey, _bestWave);
+                    PlayerPrefs.Save();
+                }
                 _fx.PlayWaveClearMusic();
-                PushFeed("★ WAVE " + _waveNumber + " CLEARED! +" + bonus + " Shards · [N] Launch Wave " + (_waveNumber + 1));
+                PushFeed("★ WAVE " + _waveNumber + " CLEARED! +" + bonus + " Shards · Hub Shield ON · [N] Launch Wave " + (_waveNumber + 1));
             }
         }
 
@@ -891,6 +1046,7 @@ namespace IdhHarness
                 if (dir.sqrMagnitude < 0.01f) dir = _playerRoot.forward;
                 _dashDirection = dir.normalized;
                 _dashActiveUntil = Time.time + 0.18f;
+                _dashInvulnUntil = Time.time + 0.32f; // Tactile i-frames for dodging out in the open!
                 _nextDashTime = Time.time + DashCooldownDuration();
                 _velocity = _dashDirection * (_upgSpeedBoosters ? 38f : 32f) + Vector3.up * 2.5f;
                 _cameraShake = Mathf.Max(_cameraShake, 0.16f);
@@ -1108,9 +1264,9 @@ namespace IdhHarness
                 if (_velocity.y < 0f) _velocity.y = 0f;
             }
             Vector2 horiz = new Vector2(_playerRoot.position.x, _playerRoot.position.z);
-            if (horiz.magnitude > 96f)
+            if (horiz.magnitude > 142f)
             {
-                horiz = horiz.normalized * 96f;
+                horiz = horiz.normalized * 142f;
                 _cc.enabled = false;
                 _playerRoot.position = new Vector3(horiz.x, _playerRoot.position.y, horiz.y);
                 _cc.enabled = true;
@@ -1323,11 +1479,11 @@ namespace IdhHarness
             _fx.PlayPowerup();
         }
 
-        // ==================== DEATH & REDEPLOY ====================
+        // ==================== ARCADE RUN-OVER & WAVE-1 RESTART ====================
 
         private void DamagePlayer(int amount)
         {
-            if (_isDead || IsPlayerInSafeHouse()) return;
+            if (_isDead || IsPlayerInSafeHouse() || Time.time < _dashInvulnUntil) return;
             _lastDamageTime = Time.time;
             _damageFlashUntil = Time.time + 0.25f;
             _cameraShake = Mathf.Max(_cameraShake, 0.44f);
@@ -1358,29 +1514,37 @@ namespace IdhHarness
             _fx.PlayDeath();
             LockCursor(false);
 
-            int salvaged = Mathf.FloorToInt(_carriedShards * 0.40f);
-            int lost = _carriedShards - salvaged;
-            _bankedShards += salvaged;
-            _carriedShards = 0;
-
-            if (_score > _highScore)
+            bool newBestWave = _waveNumber > _bestWave;
+            if (newBestWave)
+            {
+                _bestWave = _waveNumber;
+                PlayerPrefs.SetInt(PrefsBestWaveKey, _bestWave);
+            }
+            bool newHighScore = _score > _highScore;
+            if (newHighScore)
             {
                 _highScore = _score;
                 PlayerPrefs.SetInt(PrefsHighScoreKey, _highScore);
             }
-            PlayerPrefs.SetInt(PrefsBankKey, _bankedShards);
             PlayerPrefs.Save();
 
-            int nextWave = Mathf.Max(1, _waveNumber - 1);
             _deathSummary =
-                "Score Lost: " + _score + "  (Personal Best: " + _highScore + ")\n" +
-                "Carried Shards Salvaged (40%): +" + salvaged + " -> Bank Vault (" + _bankedShards + ")\n" +
-                "Carried Shards Lost (60%): -" + lost + "\n" +
-                "Run Perks reset — reclaim them inside the Bunker, Cavern, Citadel, or Sanctum.\n" +
-                "Redeploying at Wave " + nextWave + " inside Central Hub Sanctuary.";
+                "Wave Reached: <b>" + _waveNumber + "</b>  (Personal Best: Wave " + _bestWave + (newBestWave ? " ★ NEW RECORD!" : "") + ")\n" +
+                "Final Score: <b>" + _score.ToString("N0") + "</b>  (High Score: " + _highScore.ToString("N0") + (newHighScore ? " ★ NEW BEST!" : "") + ")\n" +
+                "Hostiles Eliminated: " + _runKills + "   ·   Weakpoint Crits: " + _runCrits + "   ·   Turrets Deployed: " + _runTurretsBuilt + "\n" +
+                "Weapon Tier Reached: MK " + _weaponMkLevel + "\n\n" +
+                "All perks, turrets, drones, and upgrades reset for a fresh arcade run from Wave 1.";
+        }
 
-            _waveNumber = nextWave;
+        private void RedeployAfterDeath()
+        {
+            _isDead = false;
+            _waveNumber = 1;
             _score = 0;
+            _carriedShards = 150;
+            _runKills = 0;
+            _runCrits = 0;
+            _runTurretsBuilt = 0;
             _comboMultiplier = 1;
             _upgRapidPlasma = false;
             _upgShockwaveRounds = false;
@@ -1389,24 +1553,14 @@ namespace IdhHarness
             _upgShieldMatrix = false;
             _upgApexDamage = false;
             _weaponMkLevel = 1;
-            RefreshRifleVisuals();
-
-            foreach (var ped in _pedestals)
-            {
-                ped.Claimed = false;
-                if (ped.HoloVisual != null) ped.HoloVisual.SetActive(true);
-            }
-        }
-
-        private void RedeployAfterDeath()
-        {
-            _isDead = false;
             _hullHp = MaxHull();
             _shieldHp = MaxShield();
             _ammoInMag = MaxMagSize();
-            _reserveAmmo = 96;
+            _reserveAmmo = 112;
             _isReloading = false;
             _jetpackFuel = 100f;
+            _bossAlternator = 0;
+            RefreshRifleVisuals();
 
             foreach (var p in _enemyProjectiles) if (p.Go != null) Destroy(p.Go);
             _enemyProjectiles.Clear();
@@ -1414,8 +1568,29 @@ namespace IdhHarness
             _playerGrenades.Clear();
             foreach (var d in _ammoDrops) if (d.Go != null) Destroy(d.Go);
             _ammoDrops.Clear();
+            foreach (var orb in _syphonOrbs) if (orb.Go != null) Destroy(orb.Go);
+            _syphonOrbs.Clear();
             foreach (var e in _enemies) if (e != null) Destroy(e.gameObject);
             _enemies.Clear();
+            foreach (var dr in _companionDrones) if (dr.Go != null) Destroy(dr.Go);
+            _companionDrones.Clear();
+            foreach (var hp in _turretHardpoints)
+            {
+                hp.Level = 0;
+                if (hp.TurretVisual != null) { Destroy(hp.TurretVisual); hp.TurretVisual = null; hp.TurretHead = null; }
+            }
+            foreach (var ped in _pedestals)
+            {
+                ped.Claimed = false;
+                if (ped.HoloVisual != null) ped.HoloVisual.SetActive(true);
+            }
+            // Re-lock outer wing gates for the fresh Wave 1 run!
+            for (int i = 0; i < _wingGates.Count; i++)
+            {
+                _wingGates[i].Unlocked = false;
+                _wingUnlocked[_wingGates[i].WingIndex] = false;
+                if (_wingGates[i].BarrierVisual != null) _wingGates[i].BarrierVisual.SetActive(true);
+            }
 
             _cc.enabled = false;
             _playerRoot.position = new Vector3(0f, 1.5f, -4f);
@@ -1423,18 +1598,19 @@ namespace IdhHarness
             _yaw = 0f;
             _pitch = 0f;
             LockCursor(true);
-            StartFiniteWave(_waveNumber);
+            StartFiniteWave(1);
         }
 
-        private void RegisterComboAndRewards(int basePoints, int baseShards)
+        private void RegisterComboAndRewards(int basePoints, int flatShards)
         {
             if (Time.time < _comboExpiresAt) _comboMultiplier = Mathf.Min(5, _comboMultiplier + 1);
             else _comboMultiplier = 1;
-            _comboExpiresAt = Time.time + 9.0f;
+            _comboExpiresAt = Time.time + 8.5f;
 
-            float mult = 1.25f * (1f + (_waveNumber - 1) * 0.2f);
-            _score += Mathf.RoundToInt(basePoints * _comboMultiplier * mult);
-            _carriedShards += Mathf.RoundToInt(baseShards * _comboMultiplier * mult);
+            // Score scales with combo & wave; Shards stay TIGHT & FLAT so economy never hyperinflates!
+            float scoreMult = 1f + (_waveNumber - 1) * 0.2f;
+            _score += Mathf.RoundToInt(basePoints * _comboMultiplier * scoreMult);
+            _carriedShards += flatShards;
         }
 
         private void UpdateComboAndRegen()
@@ -1685,9 +1861,10 @@ namespace IdhHarness
 
             IdhHighFidelityMeshes.CreateBeveledPad("CentralHubVaultPad", Vector3.zero, 8.2f, 1.0f, _hubVaultMat, new Color(1f, 0.80f, 0.24f));
             var hubDome = CreateSanctuaryDomeVisual(Vector3.zero, 11.5f, out Renderer hubDomeRend);
+            hubDome.SetActive(false);
             _safeHouses.Add(new SafeHouseZone
             {
-                Name = "CENTRAL HUB", Center = Vector3.zero, Radius = 11.5f, HasBank = true, AlwaysOn = true,
+                Name = "CENTRAL HUB (INTERMISSION)", Center = Vector3.zero, Radius = 11.5f, IntermissionOnly = true,
                 DomeVisual = hubDome, DomeRenderer = hubDomeRend
             });
 
@@ -1695,6 +1872,32 @@ namespace IdhHarness
             IdhHighFidelityMeshes.CreateSatelliteRelayTower(new Vector3(7.5f, 0.05f, 10.5f), Quaternion.Euler(0f, -145f, 0f), _metalPadMat, _darkMetalMat, new Color(0.16f, 0.90f, 1f));
             SpawnPerkPedestal(new Vector3(-5.5f, 0.25f, 4.5f), PerkKind.MedGel, "MED-GEL DISPENSER", "+65% Hull HP", 80, true, new Color(0.2f, 1f, 0.45f), -1);
             SpawnPerkPedestal(new Vector3(5.5f, 0.25f, 4.5f), PerkKind.AmmoSupply, "AMMO REQUISITION", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), -1);
+            SpawnPerkPedestal(new Vector3(0f, 0.25f, 7.2f), PerkKind.CompanionDrone, "WINGMAN COMBAT DRONE", "Autonomous Orbiting Companion (Max 2)", 380, true, new Color(0.18f, 0.96f, 0.86f), -1);
+
+            // 4 Towering Natural Rock Archways carving through the dividing inner canyon ridge ring!
+            Color[] archTints = {
+                new Color(0.98f, 0.48f, 0.16f), // North -> Armory Gorge
+                new Color(0.16f, 0.92f, 1.00f), // East  -> Crystal Cavern
+                new Color(0.22f, 0.95f, 0.58f), // West  -> Aeon Citadel
+                new Color(0.85f, 0.30f, 1.00f)  // South -> Sunken Sanctum
+            };
+            string[] archNames = { "NORTH PASS", "EAST PASS", "WEST PASS", "SOUTH PASS" };
+            for (int a = 0; a < IdhProceduralPbr.ArchwayPassPositions.Length; a++)
+            {
+                Vector3 ap = IdhProceduralPbr.ArchwayPassPositions[a];
+                float yRot = (a == 1 || a == 2) ? 90f : 0f;
+                IdhHighFidelityMeshes.CreateNaturalRockArchway(ap, yRot, _caveRockMat, archTints[a]);
+
+                // Place a strategic Auto-Sentry Turret Hardpoint defending each Canyon Archway choke point!
+                Vector3 inward = (-new Vector3(ap.x, 0f, ap.z)).normalized;
+                Vector3 side = Vector3.Cross(Vector3.up, inward).normalized;
+                Vector3 hpPos = ap + inward * 9.5f + side * 6.5f;
+                hpPos.y = IdhProceduralPbr.SampleTerrainHeight(hpPos.x, hpPos.z, _sectorPositions);
+                SpawnTurretHardpoint(archNames[a], hpPos);
+            }
+            // Plus 2 Central Hub Flanking Auto-Sentry Turret Hardpoints!
+            SpawnTurretHardpoint("HUB WEST", new Vector3(-16f, IdhProceduralPbr.SampleTerrainHeight(-16f, 12f, _sectorPositions), 12f));
+            SpawnTurretHardpoint("HUB EAST", new Vector3( 16f, IdhProceduralPbr.SampleTerrainHeight( 16f, 12f, _sectorPositions), 12f));
 
             for (int i = 0; i < SectorCount; i++)
             {
@@ -1706,8 +1909,8 @@ namespace IdhHarness
                 dome.SetActive(false);
                 _safeHouses.Add(new SafeHouseZone
                 {
-                    Name = "SECTOR " + (i + 1).ToString("00"), Center = pos, Radius = SafeHouseRadius, HasBank = false,
-                    SectorIndex = i, AlwaysOn = false, DomeVisual = dome, DomeRenderer = domeRend
+                    Name = "SECTOR " + (i + 1).ToString("00"), Center = pos, Radius = SafeHouseRadius,
+                    SectorIndex = i, IntermissionOnly = false, DomeVisual = dome, DomeRenderer = domeRend
                 });
 
                 Vector3 outward = new Vector3(pos.x, 0f, pos.z).normalized;
@@ -1724,49 +1927,48 @@ namespace IdhHarness
 
             BuildRefinedRoomsAndCaves();
 
+            // Scatter realistic Poly Haven photogrammetry boulders across the expanded 350m canyon!
             UnityEngine.Random.InitState(42);
-            for (int i = 0; i < 46; i++)
+            for (int i = 0; i < 64; i++)
             {
-                float r = UnityEngine.Random.Range(18f, 76f);
-                if (Mathf.Abs(r - SectorRingRadius) < 11.5f) continue;
+                float r = UnityEngine.Random.Range(22f, 126f);
+                if (Mathf.Abs(r - SectorRingRadius) < 12.5f) continue;
                 float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
                 float px = Mathf.Cos(a) * r;
                 float pz = Mathf.Sin(a) * r;
-                if (TooCloseToAnyWing(px, pz)) continue;
+                if (TooCloseToAnyWing(px, pz) || TooCloseToAnyArchPass(px, pz)) continue;
 
                 float py = IdhProceduralPbr.SampleTerrainHeight(px, pz, _sectorPositions);
-                float sx = UnityEngine.Random.Range(2.2f, 4.6f);
-                float sy = UnityEngine.Random.Range(1.6f, 4.2f);
-                float sz = UnityEngine.Random.Range(2.2f, 4.4f);
+                float sx = UnityEngine.Random.Range(2.8f, 6.2f);
+                float sy = UnityEngine.Random.Range(2.0f, 5.4f);
+                float sz = UnityEngine.Random.Range(2.8f, 5.8f);
                 IdhHighFidelityMeshes.CreateSculptedBoulder(
-                    new Vector3(px, py + sy * 0.25f, pz), new Vector3(sx, sy, sz),
+                    new Vector3(px, py + sy * 0.20f, pz), new Vector3(sx, sy, sz),
                     UnityEngine.Random.Range(0f, 360f), i % 4, (i % 3 == 0) ? _caveRockMat : _canyonRockMat, true);
             }
+        }
 
-            Light sun = FindObjectOfType<Light>();
-            if (sun == null) sun = new GameObject("AlienSunLight").AddComponent<Light>();
-            sun.type = LightType.Directional;
-            sun.intensity = 1.45f;
-            sun.color = new Color(1.0f, 0.88f, 0.72f);
-            sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.75f;
-            sun.transform.rotation = Quaternion.Euler(34f, -40f, 0f);
+        private void SpawnTurretHardpoint(string name, Vector3 pos)
+        {
+            var pad = IdhHighFidelityMeshes.CreateBeveledPad("TurretHardpoint_" + name, pos, 2.3f, 0.85f, _darkMetalMat, new Color(0.16f, 0.90f, 1.0f));
+            _turretHardpoints.Add(new TurretHardpoint
+            {
+                Name = name,
+                Position = pos,
+                Level = 0,
+                BaseVisual = pad
+            });
+        }
 
-            var fillGo = new GameObject("SkyBounceFillLight");
-            var fill = fillGo.AddComponent<Light>();
-            fill.type = LightType.Directional;
-            fill.intensity = 0.45f;
-            fill.color = new Color(0.45f, 0.68f, 0.96f);
-            fill.shadows = LightShadows.None;
-            fillGo.transform.rotation = Quaternion.Euler(25f, 140f, 0f);
-
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.48f, 0.64f, 0.86f);
-            RenderSettings.ambientEquatorColor = new Color(0.76f, 0.58f, 0.44f);
-            RenderSettings.ambientGroundColor = new Color(0.42f, 0.28f, 0.20f);
-            RenderSettings.fog = true;
-            RenderSettings.fogColor = new Color(0.78f, 0.64f, 0.54f);
-            RenderSettings.fogDensity = 0.0030f;
+        private static bool TooCloseToAnyArchPass(float x, float z)
+        {
+            for (int a = 0; a < IdhProceduralPbr.ArchwayPassPositions.Length; a++)
+            {
+                float dx = x - IdhProceduralPbr.ArchwayPassPositions[a].x;
+                float dz = z - IdhProceduralPbr.ArchwayPassPositions[a].z;
+                if (dx * dx + dz * dz < 19f * 19f) return true;
+            }
+            return false;
         }
 
         private void BuildRefinedRoomsAndCaves()
@@ -1794,7 +1996,7 @@ namespace IdhHarness
             SpawnPerkPedestal(w0 + new Vector3(-4.5f, 0.25f, 2.5f), PerkKind.RapidPlasma, "RAPID PLASMA BARREL", "Twin Barrels + 2x RPM + 28-Mag", 150, false, new Color(0.98f, 0.45f, 0.15f), 0);
             SpawnPerkPedestal(w0 + new Vector3(4.5f, 0.25f, 2.5f), PerkKind.ShockwaveRounds, "SHOCKWAVE AoE LAUNCHER", "Under-Barrel AoE Blast Rounds", 220, false, new Color(0.24f, 0.72f, 1.0f), 0);
             SpawnPerkPedestal(w0 + new Vector3(-4.5f, 0.25f, 6.2f), PerkKind.AmmoSupply, "ARMORY AMMO CRATE", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), 0);
-            SpawnPerkPedestal(w0 + new Vector3(4.5f, 0.25f, 6.2f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Infinite Scaling: +40% Rifle & +30% Grenade DMG", 120, true, new Color(1.0f, 0.78f, 0.20f), 0);
+            SpawnPerkPedestal(w0 + new Vector3(4.5f, 0.25f, 6.2f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Exponential Scaling: +34% Rifle & +28% Grenade DMG", 280, true, new Color(1.0f, 0.78f, 0.20f), 0);
 
             // WING 1 (EAST, -2.8m): Organic Crystal Cavern
             Vector3 w1 = IdhProceduralPbr.WingPositions[1];
@@ -1849,13 +2051,14 @@ namespace IdhHarness
             citDome.SetActive(false);
             _safeHouses.Add(new SafeHouseZone
             {
-                Name = WingFullNames[2], Center = w2, Radius = 10.5f, HasBank = true, RequiredWingIndex = 2, AlwaysOn = true,
+                Name = WingFullNames[2], Center = w2, Radius = 10.5f, RequiredWingIndex = 2, IntermissionOnly = true,
                 DomeVisual = citDome, DomeRenderer = citDomeRend
             });
             SpawnPerkPedestal(w2 + new Vector3(-3.0f, 0.25f, -4.5f), PerkKind.ShieldMatrix, "REINFORCED SHIELD MATRIX", "1.5x Max Shield + Fast Regen", 180, false, new Color(0.25f, 0.92f, 0.55f), 2);
             SpawnPerkPedestal(w2 + new Vector3(-3.0f, 0.25f, 4.5f), PerkKind.MedGel, "CITADEL MED-GEL", "+65% Hull HP", 80, true, new Color(0.2f, 1f, 0.5f), 2);
             SpawnPerkPedestal(w2 + new Vector3(-7.0f, 0.25f, -3.5f), PerkKind.AmmoSupply, "CITADEL AMMO DEPOT", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), 2);
-            SpawnPerkPedestal(w2 + new Vector3(-7.0f, 0.25f, 3.5f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Infinite Scaling: +40% Rifle & +30% Grenade DMG", 120, true, new Color(1.0f, 0.78f, 0.20f), 2);
+            SpawnPerkPedestal(w2 + new Vector3(-7.0f, 0.25f, 3.5f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Exponential Scaling: +34% Rifle & +28% Grenade DMG", 280, true, new Color(1.0f, 0.78f, 0.20f), 2);
+            SpawnPerkPedestal(w2 + new Vector3(-5.0f, 5.45f, 0f), PerkKind.CompanionDrone, "CITADEL WINGMAN DRONE", "Autonomous Orbiting Companion (Max 2)", 380, true, new Color(0.18f, 0.96f, 0.86f), 2);
 
             // WING 3 (SOUTH, -3m): Carved Basalt Sunken Sanctum Vault
             Vector3 w3 = IdhProceduralPbr.WingPositions[3];
@@ -1882,7 +2085,7 @@ namespace IdhHarness
             sncDome.SetActive(false);
             _safeHouses.Add(new SafeHouseZone
             {
-                Name = WingFullNames[3], Center = w3, Radius = 10.5f, HasBank = true, RequiredWingIndex = 3, AlwaysOn = true,
+                Name = WingFullNames[3], Center = w3, Radius = 10.5f, RequiredWingIndex = 3, IntermissionOnly = true,
                 DomeVisual = sncDome, DomeRenderer = sncDomeRend
             });
             SpawnPerkPedestal(w3 + new Vector3(0f, 0.25f, -2.0f), PerkKind.ApexDamageRelic, "APEX OVERCLOCK RELIC", "Gold Overclock Fins + 2x Damage", 280, false, new Color(1f, 0.65f, 0.16f), 3);
@@ -2108,21 +2311,8 @@ namespace IdhHarness
             float groundY = IdhProceduralPbr.SampleTerrainHeight(worldPos.x, worldPos.z, _sectorPositions) + 0.65f;
             Vector3 dropPos = new Vector3(worldPos.x, groundY, worldPos.z);
 
-            var root = new GameObject("AmmoDropCell");
+            var root = IdhHighFidelityMeshes.CreateAmmoCanisterPickupVisual(_darkMetalMat, new Color(0.18f, 0.92f, 1.0f));
             root.transform.position = dropPos;
-
-            Material glow = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(0.18f, 0.92f, 1.0f));
-            var body = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            DestroyImmediate(body.GetComponent<Collider>());
-            body.transform.SetParent(root.transform, false);
-            body.transform.localScale = new Vector3(0.58f, 0.42f, 0.36f);
-            body.GetComponent<Renderer>().sharedMaterial = _darkMetalMat;
-
-            var band = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            DestroyImmediate(band.GetComponent<Collider>());
-            band.transform.SetParent(root.transform, false);
-            band.transform.localScale = new Vector3(0.62f, 0.14f, 0.40f);
-            band.GetComponent<Renderer>().sharedMaterial = glow;
 
             _ammoDrops.Add(new AmmoDropPickup
             {
@@ -2131,6 +2321,48 @@ namespace IdhHarness
                 Amount = amount,
                 ExpireAt = Time.time + 45f
             });
+        }
+
+        private void SpawnSyphonOrb(Vector3 worldPos)
+        {
+            float groundY = IdhProceduralPbr.SampleTerrainHeight(worldPos.x, worldPos.z, _sectorPositions) + 0.85f;
+            Vector3 orbPos = new Vector3(worldPos.x, groundY, worldPos.z);
+            var go = IdhHighFidelityMeshes.CreateSyphonHealthOrbVisual(new Color(0.20f, 0.96f, 0.58f));
+            go.transform.position = orbPos;
+            _syphonOrbs.Add(new SyphonOrbPickup { Go = go, Position = orbPos, ExpireAt = Time.time + 32f });
+        }
+
+        private void UpdateSyphonOrbs()
+        {
+            float t = Time.time;
+            float dt = Time.deltaTime;
+            for (int i = _syphonOrbs.Count - 1; i >= 0; i--)
+            {
+                var o = _syphonOrbs[i];
+                if (o.Go == null || t >= o.ExpireAt)
+                {
+                    if (o.Go != null) Destroy(o.Go);
+                    _syphonOrbs.RemoveAt(i);
+                    continue;
+                }
+                Vector3 toPlayer = (_playerRoot.position + Vector3.up * 0.4f) - o.Position;
+                float dist = toPlayer.magnitude;
+                if (dist < 8.5f)
+                    o.Position += toPlayer.normalized * (16f * dt);
+
+                o.Go.transform.Rotate(Vector3.up, 150f * dt, Space.World);
+                o.Go.transform.position = o.Position + Vector3.up * (Mathf.Sin(t * 4.5f + i) * 0.14f);
+
+                if (dist < 2.6f)
+                {
+                    _shieldHp = Mathf.Min(MaxShield(), _shieldHp + 30f);
+                    _hullHp = Mathf.Min(MaxHull(), _hullHp + 18f);
+                    _fx.PlayPowerup();
+                    _fx.SpawnShatterBurst(o.Position, new Color(0.20f, 0.96f, 0.58f), 6);
+                    Destroy(o.Go);
+                    _syphonOrbs.RemoveAt(i);
+                }
+            }
         }
 
         private void UpdateAmmoDrops()
@@ -2163,18 +2395,22 @@ namespace IdhHarness
             }
         }
 
+        private bool TryConsumeEnemyFireToken(float now)
+        {
+            while (_enemyFireTokens.Count > 0 && now - _enemyFireTokens.Peek() > 0.55f)
+                _enemyFireTokens.Dequeue();
+            // Attack Token Limiter (Halo / DOOM Eternal pattern): keeps 24-enemy waves readable & dodgeable!
+            int maxSimultaneousShooters = 3 + Mathf.Min(3, _waveNumber / 4);
+            if (_enemyFireTokens.Count >= maxSimultaneousShooters) return false;
+            _enemyFireTokens.Enqueue(now);
+            return true;
+        }
+
         private void UpdateEnemiesAndProjectiles()
         {
             float t = Time.time;
             float dt = Time.deltaTime;
             bool playerSafe = IsPlayerInSafeHouse();
-
-            _passiveShardTimer += dt;
-            if (_passiveShardTimer >= 3f)
-            {
-                _passiveShardTimer = 0f;
-                _carriedShards += Mathf.Max(0, SectorCount - _activeEncounters.Count);
-            }
 
             for (int i = _enemies.Count - 1; i >= 0; i--)
             {
@@ -2240,13 +2476,20 @@ namespace IdhHarness
                         u.transform.rotation = Quaternion.Slerp(u.transform.rotation, Quaternion.LookRotation(look.normalized), 7f * dt);
 
                     float dist = Vector3.Distance(u.transform.position, _playerRoot.position);
-                    if (!playerSafe && dist < 56f && t >= u.NextFireTime)
+                    if (!playerSafe && dist < 58f && t >= u.NextFireTime)
                     {
-                        float baseCd = u.Kind == EnemyKind.GroundScout ? 1.85f
-                            : (u.Kind == EnemyKind.MiniBossGunship ? 2.2f
-                            : (u.Kind == EnemyKind.GroundJuggernaut ? 2.9f : 2.6f));
-                        u.NextFireTime = t + Mathf.Max(0.8f, baseCd / (1f + (_waveNumber - 1) * 0.08f)) + UnityEngine.Random.Range(0f, 0.5f);
-                        FireSwarmAttack(u);
+                        if (TryConsumeEnemyFireToken(t))
+                        {
+                            float baseCd = u.Kind == EnemyKind.GroundScout ? 1.85f
+                                : (u.Kind == EnemyKind.MiniBossGunship ? 2.2f
+                                : (u.Kind == EnemyKind.GroundJuggernaut ? 2.9f : 2.6f));
+                            u.NextFireTime = t + Mathf.Max(0.85f, baseCd / (1f + (_waveNumber - 1) * 0.08f)) + UnityEngine.Random.Range(0f, 0.5f);
+                            FireSwarmAttack(u);
+                        }
+                        else
+                        {
+                            u.NextFireTime = t + 0.28f; // Wait briefly for an open Attack Token
+                        }
                     }
                 }
 
@@ -2653,6 +2896,7 @@ namespace IdhHarness
             bool isCrit = !explosiveBypassShield && IsCriticalWeakpointHit(unit, hitPoint);
             if (isCrit)
             {
+                _runCrits++;
                 damage = Mathf.Max(damage + 1, Mathf.RoundToInt(damage * 2.5f));
                 _fx.SpawnShatterBurst(hitPoint, new Color(1f, 0.88f, 0.20f), 10);
             }
@@ -2716,16 +2960,17 @@ namespace IdhHarness
                 }
             }
 
-            if (unit.Hp <= 0) DestroyEnemyNow(unit);
+            if (unit.Hp <= 0) DestroyEnemyNow(unit, isCrit);
             else _fx.PlayEnemyHurt();
         }
 
-        private void DestroyEnemyNow(IdhEnemyUnit unit)
+        private void DestroyEnemyNow(IdhEnemyUnit unit, bool killedByCrit)
         {
             Vector3 pos = unit.transform.position + (unit.IsGroundUnit() ? Vector3.up * 1.5f : Vector3.zero);
             EnemyKind kind = unit.Kind;
             _enemies.Remove(unit);
             Destroy(unit.gameObject);
+            _runKills++;
             _cameraShake = Mathf.Max(_cameraShake, unit.IsBoss() ? 0.80f : 0.35f);
 
             if (unit.IsBoss())
@@ -2734,20 +2979,24 @@ namespace IdhHarness
                 _hullHp = MaxHull();
                 _shieldHp = MaxShield();
                 SpawnAmmoDrop(pos, 64);
-                RegisterComboAndRewards(1400, 420);
-                PushFeed("🏆 BOSS VANQUISHED! Hull & Shields Restored · Ammo Drop Spawned");
+                SpawnSyphonOrb(pos + Vector3.right * 1.5f);
+                RegisterComboAndRewards(1400, 220);
+                PushFeed("🏆 BOSS VANQUISHED! +220 Shards · Full Restore · Ammo & Syphon Dropped");
             }
             else if (kind == EnemyKind.MiniBossGunship || kind == EnemyKind.GroundJuggernaut)
             {
                 _fx.SpawnRealExplosion(pos, new Color(1f, 0.50f, 0.14f), 7.5f, true);
                 SpawnAmmoDrop(pos, 32);
-                RegisterComboAndRewards(360, 110);
+                SpawnSyphonOrb(pos);
+                RegisterComboAndRewards(360, 65);
             }
             else
             {
                 _fx.SpawnRealExplosion(pos, new Color(1f, 0.56f, 0.18f), 4.5f, true);
-                if (UnityEngine.Random.value < 0.45f) SpawnAmmoDrop(pos, 20);
-                RegisterComboAndRewards(140, 42);
+                if (UnityEngine.Random.value < 0.48f) SpawnAmmoDrop(pos, 22);
+                if (killedByCrit || (_hullHp < MaxHull() * 0.80f && UnityEngine.Random.value < 0.42f))
+                    SpawnSyphonOrb(pos);
+                RegisterComboAndRewards(140, killedByCrit ? 35 : 25);
             }
         }
 
@@ -2922,14 +3171,45 @@ namespace IdhHarness
                 }
             }
 
+            foreach (var hp in _turretHardpoints)
+            {
+                Vector3 sp = _fpsCamera.WorldToScreenPoint(hp.Position + Vector3.up * 2.6f);
+                if (sp.z > 0f && sp.z < 34f)
+                {
+                    bool near = (_nearbyHardpoint == hp);
+                    string hpTitle = hp.Level == 0
+                        ? ("TURRET HARDPOINT · " + TurretActionCost(0) + " Shards")
+                        : (hp.Level < 3
+                            ? (hp.Name + " SENTRY MK" + hp.Level + " -> MK" + (hp.Level + 1) + " · " + TurretActionCost(hp.Level))
+                            : (hp.Name + " SENTRY MK3 [MAX]"));
+                    _worldTagBuf.Add(new IdhGameHud.WorldTag
+                    {
+                        ScreenPos = new Vector2(sp.x, sp.y),
+                        Title = hpTitle,
+                        Subtitle = hp.Level == 0 ? "Automated twin-barrel defense turret" : "Active defense turret",
+                        Accent = near ? new Color(0.22f, 0.96f, 0.58f) : new Color(0.18f, 0.92f, 1.0f),
+                        Focused = near
+                    });
+                }
+            }
+
             string promptTitle = null;
             string promptSub = null;
             Color promptAccent = new Color(0.16f, 0.90f, 1f);
             if (_nearbyGate != null)
             {
-                promptTitle = "[E] UNLOCK " + _nearbyGate.WingName + " (" + _nearbyGate.UnlockCost + ")";
-                promptSub = "Forward Sanctuary, Vault & Exclusive Perks";
+                promptTitle = "[E] UNLOCK " + _nearbyGate.WingName + " (" + _nearbyGate.UnlockCost + " Shards)";
+                promptSub = "Unlock Outer Biome Valley & Exclusive Perks";
                 promptAccent = new Color(1f, 0.78f, 0.24f);
+            }
+            else if (_nearbyHardpoint != null && _aimedTarget == null)
+            {
+                int cost = TurretActionCost(_nearbyHardpoint.Level);
+                promptTitle = _nearbyHardpoint.Level == 0
+                    ? ("[E] DEPLOY AUTO-SENTRY TURRET (" + cost + " Shards)")
+                    : ("[E] UPGRADE SENTRY TO MK " + (_nearbyHardpoint.Level + 1) + " (" + cost + " Shards)");
+                promptSub = _nearbyHardpoint.Name + " Choke Point Automated Defense";
+                promptAccent = new Color(0.18f, 0.92f, 1.0f);
             }
             else if (_nearbyPedestal != null && _aimedTarget == null)
             {
@@ -2967,6 +3247,7 @@ namespace IdhHarness
                 AimedOnEnemy = _aimedEnemy != null,
 
                 WaveNumber = _waveNumber,
+                BestWave = _bestWave,
                 EnemiesAlive = _enemies.Count,
                 EnemiesPendingSpawn = _waveSpawnQueue.Count,
                 InIntermission = _inWaveIntermission,
@@ -2974,7 +3255,8 @@ namespace IdhHarness
                 Score = _score,
                 ComboMultiplier = _comboMultiplier,
                 CarriedShards = _carriedShards,
-                BankedShards = _bankedShards,
+                ActiveTurrets = ActiveTurretCount(),
+                ActiveDrones = _companionDrones.Count,
 
                 ShieldHp = _shieldHp,
                 MaxShieldHp = MaxShield(),
@@ -3005,7 +3287,6 @@ namespace IdhHarness
 
                 InSafeHouse = _currentSafeHouse != null,
                 SafeHouseName = _currentSafeHouse != null ? _currentSafeHouse.Name : "",
-                SafeHouseHasBank = _currentSafeHouse != null && _currentSafeHouse.HasBank,
                 SafeHouseCountdownLeft = shCountdown,
 
                 HasBoss = boss != null,

@@ -19,7 +19,12 @@ namespace IdhHarness
 
         private static void EnsurePbrTexturesConfigured()
         {
-            string[] guids = AssetDatabase.FindAssets("t:Texture", new[] { "Assets/Resources/PBR" });
+            var folders = new System.Collections.Generic.List<string>();
+            if (AssetDatabase.IsValidFolder("Assets/Resources/PBR")) folders.Add("Assets/Resources/PBR");
+            if (AssetDatabase.IsValidFolder("Assets/Resources/PolyHaven")) folders.Add("Assets/Resources/PolyHaven");
+            if (folders.Count == 0) return;
+
+            string[] guids = AssetDatabase.FindAssets("t:Texture", folders.ToArray());
             foreach (string guid in guids)
             {
                 string assetPath = AssetDatabase.GUIDToAssetPath(guid);
@@ -40,14 +45,14 @@ namespace IdhHarness
         private static bool ConfigureImporter(TextureImporter importer, string rawPath)
         {
             string path = rawPath.ToLowerInvariant();
-            if (!path.Contains("/resources/pbr/")) return false;
+            if (!path.Contains("/resources/pbr/") && !path.Contains("/resources/polyhaven/")) return false;
 
             bool dirty = false;
-            if (path.Contains("_normal"))
+            if (path.Contains("_normal") || path.Contains("_nor_gl"))
             {
                 if (importer.textureType != TextureImporterType.NormalMap) { importer.textureType = TextureImporterType.NormalMap; dirty = true; }
                 if (importer.maxTextureSize != 2048) { importer.maxTextureSize = 2048; dirty = true; }
-                if (importer.anisoLevel != 8) { importer.anisoLevel = 8; dirty = true; }
+                if (importer.anisoLevel != 16) { importer.anisoLevel = 16; dirty = true; }
                 if (!importer.mipmapEnabled) { importer.mipmapEnabled = true; dirty = true; }
             }
             else if (path.Contains("frontier_skybox"))
@@ -59,11 +64,11 @@ namespace IdhHarness
                 if (importer.wrapMode != TextureWrapMode.Clamp) { importer.wrapMode = TextureWrapMode.Clamp; dirty = true; }
                 if (importer.filterMode != FilterMode.Bilinear) { importer.filterMode = FilterMode.Bilinear; dirty = true; }
             }
-            else if (path.Contains("_albedo"))
+            else if (path.Contains("_albedo") || path.Contains("_diff_"))
             {
                 if (importer.textureType != TextureImporterType.Default) { importer.textureType = TextureImporterType.Default; dirty = true; }
                 if (importer.maxTextureSize != 2048) { importer.maxTextureSize = 2048; dirty = true; }
-                if (importer.anisoLevel != 8) { importer.anisoLevel = 8; dirty = true; }
+                if (importer.anisoLevel != 16) { importer.anisoLevel = 16; dirty = true; }
                 if (!importer.mipmapEnabled) { importer.mipmapEnabled = true; dirty = true; }
             }
             return dirty;

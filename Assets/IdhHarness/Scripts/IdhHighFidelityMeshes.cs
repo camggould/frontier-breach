@@ -4,10 +4,15 @@ using UnityEngine;
 namespace IdhHarness
 {
     /// <summary>
-    /// Procedural High-Fidelity PBR Geometry & Articulated Unit Kit for Frontier Breach v7.
-    /// Everything shares the exact same real 2K Poly Haven PBR material language
-    /// (canyon rock, cliff basalt, brushed sci-fi metal + glowing crystal/plasma energy),
-    /// eliminating mismatched low-poly cartoon/blocky assets.
+    /// High-Fidelity Procedural Curved/Lathed PBR Mesh & Unit Kit (Frontier Breach v9).
+    ///
+    /// Major Non-Blockout Overhaul:
+    /// - Anchored Deep-Foundation Octagonal Pads (solid 3.8m deep skirt — ZERO floating/see-under pads!)
+    /// - Towering Sculpted Natural Canyon Rock Archways framing the 4 biome passes!
+    /// - Lathe-Turned Curved Armored Chassis, Sleek Swept Delta Wings, Tapered Articulated Limbs
+    ///   (NO primitive box-man enemies!)
+    /// - High-Detail Sci-Fi Plasma Ammo Canisters & Emerald Syphon Orbs (NO blockout pickup cubes!)
+    /// - Placeable Twin-Barrel Auto-Sentry Turrets + Orbiting Wingman Companion Combat Drones!
     /// </summary>
     public static class IdhHighFidelityMeshes
     {
@@ -15,70 +20,76 @@ namespace IdhHarness
         private static Mesh _crystalPrismMesh;
         private static Mesh _parabolicDishMesh;
         private static Mesh _spikedMineMesh;
+        private static Mesh _curvedFuselageMesh;
+        private static Mesh _armoredPodMesh;
+        private static Mesh _taperedLimbMesh;
+        private static Mesh _deltaWingMesh;
+        private static Mesh _ammoCanisterMesh;
         private static readonly Mesh[] _boulderVariants = new Mesh[4];
 
-        // ==================== PROCEDURAL MESH GENERATORS ====================
+        // ==================== CURVED / LATHED PROCEDURAL MESHES ====================
 
         /// <summary>
-        /// Beveled octagonal sci-fi landing pad with sloped rim chamfer.
-        /// Native radius = 1.0, height = 0.25 (bottom at y=0, top at y=0.25).
+        /// Anchored octagonal landing pad with a deep 3.8m solid concrete/metal foundation skirt
+        /// extending below y=0 so you can NEVER walk underneath or see a hollow underside!
         /// </summary>
         public static Mesh GetBeveledOctagonPadMesh()
         {
             if (_octaPadMesh != null) return _octaPadMesh;
 
             const int sides = 8;
-            float rOuter = 1.0f;
-            float rTop = 0.88f;
-            float h = 0.25f;
+            float rTop = 0.90f;
+            float rRim = 1.00f;
+            float rBase = 1.08f;
+            float hTop = 0.28f;
+            float hDepth = -3.8f;
 
             var verts = new List<Vector3>();
             var uvs = new List<Vector2>();
             var tris = new List<int>();
 
-            // Center top vertex (index 0)
-            verts.Add(new Vector3(0f, h, 0f));
+            verts.Add(new Vector3(0f, hTop, 0f));
             uvs.Add(new Vector2(0.5f, 0.5f));
 
-            // Top inner ring (1..8)
+            // Ring 1 (1..8): Top deck
             for (int i = 0; i < sides; i++)
             {
                 float a = (i / (float)sides) * Mathf.PI * 2f + Mathf.PI / 8f;
-                verts.Add(new Vector3(Mathf.Cos(a) * rTop, h, Mathf.Sin(a) * rTop));
+                verts.Add(new Vector3(Mathf.Cos(a) * rTop, hTop, Mathf.Sin(a) * rTop));
                 uvs.Add(new Vector2(0.5f + Mathf.Cos(a) * 0.44f, 0.5f + Mathf.Sin(a) * 0.44f));
             }
-
-            // Bottom outer ring (9..16)
+            // Ring 2 (9..16): Bevel shoulder at y=0
             for (int i = 0; i < sides; i++)
             {
                 float a = (i / (float)sides) * Mathf.PI * 2f + Mathf.PI / 8f;
-                verts.Add(new Vector3(Mathf.Cos(a) * rOuter, 0f, Mathf.Sin(a) * rOuter));
-                uvs.Add(new Vector2(0.5f + Mathf.Cos(a) * 0.5f, 0.5f + Mathf.Sin(a) * 0.5f));
+                verts.Add(new Vector3(Mathf.Cos(a) * rRim, 0f, Mathf.Sin(a) * rRim));
+                uvs.Add(new Vector2(i / (float)sides * 4f, 0.5f));
+            }
+            // Ring 3 (17..24): Deep subterranean foundation skirt anchored into canyon rock!
+            for (int i = 0; i < sides; i++)
+            {
+                float a = (i / (float)sides) * Mathf.PI * 2f + Mathf.PI / 8f;
+                verts.Add(new Vector3(Mathf.Cos(a) * rBase, hDepth, Mathf.Sin(a) * rBase));
+                uvs.Add(new Vector2(i / (float)sides * 4f, 0f));
             }
 
-            // Top cap
             for (int i = 0; i < sides; i++)
             {
                 int next = (i + 1) % sides;
-                tris.Add(0);
-                tris.Add(1 + next);
-                tris.Add(1 + i);
+                tris.Add(0); tris.Add(1 + next); tris.Add(1 + i);
+
+                int t0 = 1 + i, t1 = 1 + next;
+                int m0 = 9 + i, m1 = 9 + next;
+                int b0 = 17 + i, b1 = 17 + next;
+
+                tris.Add(t0); tris.Add(t1); tris.Add(m0);
+                tris.Add(t1); tris.Add(m1); tris.Add(m0);
+
+                tris.Add(m0); tris.Add(m1); tris.Add(b0);
+                tris.Add(m1); tris.Add(b1); tris.Add(b0);
             }
 
-            // Beveled skirt
-            for (int i = 0; i < sides; i++)
-            {
-                int next = (i + 1) % sides;
-                int t0 = 1 + i;
-                int t1 = 1 + next;
-                int b0 = 9 + i;
-                int b1 = 9 + next;
-
-                tris.Add(t0); tris.Add(t1); tris.Add(b0);
-                tris.Add(t1); tris.Add(b1); tris.Add(b0);
-            }
-
-            var mesh = new Mesh { name = "OctagonalBeveledPad" };
+            var mesh = new Mesh { name = "AnchoredOctagonalPad" };
             mesh.SetVertices(verts);
             mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
@@ -90,80 +101,136 @@ namespace IdhHarness
         }
 
         /// <summary>
-        /// Faceted double-terminated hexagonal energy crystal prism (height ~2.0m, centered at 0).
+        /// Sleek lathe-turned aerodynamic fuselage along Z axis (nose at +Z, thruster at -Z).
+        /// Replaces boxy aircraft/drone cubes!
         /// </summary>
-        public static Mesh GetFacetedCrystalMesh()
+        public static Mesh GetCurvedFuselageMesh()
         {
-            if (_crystalPrismMesh != null) return _crystalPrismMesh;
+            if (_curvedFuselageMesh != null) return _curvedFuselageMesh;
+            // Profile (z, radiusX, radiusY)
+            Vector3[] profile =
+            {
+                new Vector3(-1.00f, 0.24f, 0.22f),
+                new Vector3(-0.72f, 0.44f, 0.34f),
+                new Vector3(-0.10f, 0.56f, 0.42f),
+                new Vector3( 0.48f, 0.42f, 0.32f),
+                new Vector3( 0.88f, 0.18f, 0.14f),
+                new Vector3( 1.05f, 0.02f, 0.02f),
+            };
+            _curvedFuselageMesh = BuildLatheAlongZ("CurvedFuselage", profile, 12);
+            return _curvedFuselageMesh;
+        }
 
-            const int sides = 6;
-            float r = 0.48f;
-            float hMid = 0.55f;
-            float hTip = 1.05f;
+        /// <summary>
+        /// Octagonal beveled armored mech torso / chassis hull (non-boxy sloped armor!).
+        /// </summary>
+        public static Mesh GetArmoredPodMesh()
+        {
+            if (_armoredPodMesh != null) return _armoredPodMesh;
+            Vector3[] profile =
+            {
+                new Vector3(-0.60f, 0.26f, 0.24f),
+                new Vector3(-0.42f, 0.50f, 0.42f),
+                new Vector3( 0.15f, 0.62f, 0.50f),
+                new Vector3( 0.50f, 0.44f, 0.36f),
+                new Vector3( 0.65f, 0.18f, 0.16f),
+            };
+            _armoredPodMesh = BuildLatheAlongY("ArmoredPodHull", profile, 8);
+            return _armoredPodMesh;
+        }
 
+        /// <summary>
+        /// Tapered biomechanical/hydraulic armor limb (pivots from y=0 downward to y=-1.0).
+        /// </summary>
+        public static Mesh GetTaperedLimbMesh()
+        {
+            if (_taperedLimbMesh != null) return _taperedLimbMesh;
+            Vector3[] profile =
+            {
+                new Vector3(-1.00f, 0.11f, 0.14f),
+                new Vector3(-0.75f, 0.16f, 0.18f),
+                new Vector3(-0.35f, 0.22f, 0.24f),
+                new Vector3( 0.00f, 0.15f, 0.16f),
+            };
+            _taperedLimbMesh = BuildLatheAlongY("TaperedArmoredLimb", profile, 8);
+            return _taperedLimbMesh;
+        }
+
+        /// <summary>
+        /// Swept beveled airfoil wing extending toward +X (mirror scale X = -1 for left wing).
+        /// </summary>
+        public static Mesh GetDeltaWingMesh()
+        {
+            if (_deltaWingMesh != null) return _deltaWingMesh;
             var verts = new List<Vector3>();
             var uvs = new List<Vector2>();
             var tris = new List<int>();
 
-            Vector3 topTip = new Vector3(0f, hTip, 0f);
-            Vector3 botTip = new Vector3(0f, -hTip, 0f);
-            Vector3[] upRing = new Vector3[sides];
-            Vector3[] dnRing = new Vector3[sides];
-            for (int i = 0; i < sides; i++)
-            {
-                float a = (i / (float)sides) * Mathf.PI * 2f;
-                upRing[i] = new Vector3(Mathf.Cos(a) * r, hMid, Mathf.Sin(a) * r);
-                dnRing[i] = new Vector3(Mathf.Cos(a) * (r * 0.88f), -hMid, Mathf.Sin(a) * (r * 0.88f));
-            }
+            Vector3 rFront = new Vector3(0f, 0.08f, 0.55f);
+            Vector3 rBack = new Vector3(0f, 0.06f, -0.55f);
+            Vector3 rBotF = new Vector3(0f, -0.08f, 0.45f);
+            Vector3 rBotB = new Vector3(0f, -0.06f, -0.50f);
+            Vector3 tipFront = new Vector3(1.55f, -0.05f, -0.18f);
+            Vector3 tipBack = new Vector3(1.50f, -0.06f, -0.62f);
 
-            // Build sharp flat-faceted faces so specular highlights pop like cut quartz!
-            for (int i = 0; i < sides; i++)
-            {
-                int next = (i + 1) % sides;
-                AddFlatTri(verts, uvs, tris, topTip, upRing[next], upRing[i]);
-                AddFlatQuad(verts, uvs, tris, upRing[i], upRing[next], dnRing[next], dnRing[i]);
-                AddFlatTri(verts, uvs, tris, botTip, dnRing[i], dnRing[next]);
-            }
+            AddFlatQuad(verts, uvs, tris, rFront, tipFront, tipBack, rBack);
+            AddFlatQuad(verts, uvs, tris, rBotB, tipBack, tipFront, rBotF);
+            AddFlatQuad(verts, uvs, tris, rFront, rBotF, tipFront, tipFront + Vector3.down * 0.04f);
+            AddFlatQuad(verts, uvs, tris, rBack, tipBack, tipBack + Vector3.down * 0.04f, rBotB);
 
-            var mesh = new Mesh { name = "FacetedCrystalPrism" };
+            var mesh = new Mesh { name = "SweptDeltaWing" };
             mesh.SetVertices(verts);
             mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
             mesh.RecalculateTangents();
             mesh.RecalculateBounds();
-            _crystalPrismMesh = mesh;
+            _deltaWingMesh = mesh;
             return mesh;
         }
 
         /// <summary>
-        /// Smooth curved parabolic satellite dish mesh facing +Z (radius = 1.0).
+        /// Sleek chamfered cylindrical plasma ammo canister (replaces blockout pickup cubes!).
         /// </summary>
-        public static Mesh GetParabolicDishMesh()
+        public static Mesh GetAmmoCanisterMesh()
         {
-            if (_parabolicDishMesh != null) return _parabolicDishMesh;
+            if (_ammoCanisterMesh != null) return _ammoCanisterMesh;
+            Vector3[] profile =
+            {
+                new Vector3(-0.40f, 0.16f, 0.16f),
+                new Vector3(-0.34f, 0.26f, 0.26f),
+                new Vector3(-0.20f, 0.22f, 0.22f),
+                new Vector3( 0.20f, 0.22f, 0.22f),
+                new Vector3( 0.34f, 0.26f, 0.26f),
+                new Vector3( 0.40f, 0.16f, 0.16f),
+            };
+            _ammoCanisterMesh = BuildLatheAlongY("PlasmaAmmoCanister", profile, 12);
+            return _ammoCanisterMesh;
+        }
 
-            const int segs = 16;
-            const int rings = 6;
+        private static Mesh BuildLatheAlongZ(string name, Vector3[] profile, int segs)
+        {
             var verts = new List<Vector3>();
             var uvs = new List<Vector2>();
             var tris = new List<int>();
+            int rings = profile.Length;
+            int stride = segs + 1;
 
-            for (int r = 0; r <= rings; r++)
+            for (int r = 0; r < rings; r++)
             {
-                float t = r / (float)rings;
-                float rad = t;
-                float z = t * t * 0.42f;
+                float v = r / (float)(rings - 1);
+                float z = profile[r].x;
+                float rx = profile[r].y;
+                float ry = profile[r].z;
                 for (int s = 0; s <= segs; s++)
                 {
-                    float a = (s / (float)segs) * Mathf.PI * 2f;
-                    verts.Add(new Vector3(Mathf.Cos(a) * rad, Mathf.Sin(a) * rad, z));
-                    uvs.Add(new Vector2(0.5f + Mathf.Cos(a) * rad * 0.5f, 0.5f + Mathf.Sin(a) * rad * 0.5f));
+                    float u = s / (float)segs;
+                    float a = u * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(a) * rx, Mathf.Sin(a) * ry, z));
+                    uvs.Add(new Vector2(u * 2f, v * 2f));
                 }
             }
-
-            int stride = segs + 1;
-            for (int r = 0; r < rings; r++)
+            for (int r = 0; r < rings - 1; r++)
             {
                 for (int s = 0; s < segs; s++)
                 {
@@ -171,147 +238,297 @@ namespace IdhHarness
                     int i1 = i0 + 1;
                     int i2 = (r + 1) * stride + s;
                     int i3 = i2 + 1;
-
-                    // Front concave face
                     tris.Add(i0); tris.Add(i2); tris.Add(i1);
                     tris.Add(i1); tris.Add(i2); tris.Add(i3);
-                    // Back convex face (double-sided dish)
+                }
+            }
+            var m = new Mesh { name = name };
+            m.SetVertices(verts); m.SetUVs(0, uvs); m.SetTriangles(tris, 0);
+            m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds();
+            return m;
+        }
+
+        private static Mesh BuildLatheAlongY(string name, Vector3[] profile, int segs)
+        {
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            int rings = profile.Length;
+            int stride = segs + 1;
+
+            for (int r = 0; r < rings; r++)
+            {
+                float v = r / (float)(rings - 1);
+                float y = profile[r].x;
+                float rx = profile[r].y;
+                float rz = profile[r].z;
+                for (int s = 0; s <= segs; s++)
+                {
+                    float u = s / (float)segs;
+                    float a = u * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(a) * rx, y, Mathf.Sin(a) * rz));
+                    uvs.Add(new Vector2(u * 2f, v * 2f));
+                }
+            }
+            for (int r = 0; r < rings - 1; r++)
+            {
+                for (int s = 0; s < segs; s++)
+                {
+                    int i0 = r * stride + s;
+                    int i1 = i0 + 1;
+                    int i2 = (r + 1) * stride + s;
+                    int i3 = i2 + 1;
                     tris.Add(i0); tris.Add(i1); tris.Add(i2);
                     tris.Add(i1); tris.Add(i3); tris.Add(i2);
                 }
             }
+            var m = new Mesh { name = name };
+            m.SetVertices(verts); m.SetUVs(0, uvs); m.SetTriangles(tris, 0);
+            m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds();
+            return m;
+        }
 
+        public static Mesh GetFacetedCrystalMesh()
+        {
+            if (_crystalPrismMesh != null) return _crystalPrismMesh;
+            const int sides = 6;
+            float r = 0.48f, hMid = 0.55f, hTip = 1.05f;
+            var verts = new List<Vector3>(); var uvs = new List<Vector2>(); var tris = new List<int>();
+            Vector3 topTip = new Vector3(0f, hTip, 0f), botTip = new Vector3(0f, -hTip, 0f);
+            Vector3[] upRing = new Vector3[sides], dnRing = new Vector3[sides];
+            for (int i = 0; i < sides; i++)
+            {
+                float a = (i / (float)sides) * Mathf.PI * 2f;
+                upRing[i] = new Vector3(Mathf.Cos(a) * r, hMid, Mathf.Sin(a) * r);
+                dnRing[i] = new Vector3(Mathf.Cos(a) * (r * 0.88f), -hMid, Mathf.Sin(a) * (r * 0.88f));
+            }
+            for (int i = 0; i < sides; i++)
+            {
+                int next = (i + 1) % sides;
+                AddFlatTri(verts, uvs, tris, topTip, upRing[next], upRing[i]);
+                AddFlatQuad(verts, uvs, tris, upRing[i], upRing[next], dnRing[next], dnRing[i]);
+                AddFlatTri(verts, uvs, tris, botTip, dnRing[i], dnRing[next]);
+            }
+            var mesh = new Mesh { name = "FacetedCrystalPrism" };
+            mesh.SetVertices(verts); mesh.SetUVs(0, uvs); mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals(); mesh.RecalculateTangents(); mesh.RecalculateBounds();
+            _crystalPrismMesh = mesh;
+            return mesh;
+        }
+
+        public static Mesh GetParabolicDishMesh()
+        {
+            if (_parabolicDishMesh != null) return _parabolicDishMesh;
+            const int segs = 16, rings = 6;
+            var verts = new List<Vector3>(); var uvs = new List<Vector2>(); var tris = new List<int>();
+            for (int r = 0; r <= rings; r++)
+            {
+                float t = r / (float)rings;
+                for (int s = 0; s <= segs; s++)
+                {
+                    float a = (s / (float)segs) * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(a) * t, Mathf.Sin(a) * t, t * t * 0.42f));
+                    uvs.Add(new Vector2(0.5f + Mathf.Cos(a) * t * 0.5f, 0.5f + Mathf.Sin(a) * t * 0.5f));
+                }
+            }
+            int stride = segs + 1;
+            for (int r = 0; r < rings; r++)
+                for (int s = 0; s < segs; s++)
+                {
+                    int i0 = r * stride + s, i1 = i0 + 1, i2 = (r + 1) * stride + s, i3 = i2 + 1;
+                    tris.Add(i0); tris.Add(i2); tris.Add(i1); tris.Add(i1); tris.Add(i2); tris.Add(i3);
+                    tris.Add(i0); tris.Add(i1); tris.Add(i2); tris.Add(i1); tris.Add(i3); tris.Add(i2);
+                }
             var mesh = new Mesh { name = "ParabolicDish" };
-            mesh.SetVertices(verts);
-            mesh.SetUVs(0, uvs);
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateTangents();
-            mesh.RecalculateBounds();
+            mesh.SetVertices(verts); mesh.SetUVs(0, uvs); mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals(); mesh.RecalculateTangents(); mesh.RecalculateBounds();
             _parabolicDishMesh = mesh;
             return mesh;
         }
 
-        /// <summary>
-        /// Organic noise-sculpted canyon boulder mesh that matches the 2K canyon/cave PBR terrain!
-        /// </summary>
         public static Mesh GetSculptedBoulderMesh(int variantIndex)
         {
             int idx = Mathf.Abs(variantIndex) % _boulderVariants.Length;
             if (_boulderVariants[idx] != null) return _boulderVariants[idx];
-
-            const int lat = 10;
-            const int lon = 14;
-            float seedX = 13.7f + idx * 31.3f;
-            float seedZ = 27.1f + idx * 19.7f;
-
-            var verts = new List<Vector3>();
-            var uvs = new List<Vector2>();
-            var tris = new List<int>();
-
+            const int lat = 10, lon = 14;
+            float seedX = 13.7f + idx * 31.3f, seedZ = 27.1f + idx * 19.7f;
+            var verts = new List<Vector3>(); var uvs = new List<Vector2>(); var tris = new List<int>();
             for (int y = 0; y <= lat; y++)
             {
-                float v = y / (float)lat;
-                float phi = v * Mathf.PI;
+                float v = y / (float)lat, phi = v * Mathf.PI;
                 for (int x = 0; x <= lon; x++)
                 {
-                    float u = x / (float)lon;
-                    float theta = u * Mathf.PI * 2f;
-
-                    Vector3 dir = new Vector3(
-                        Mathf.Sin(phi) * Mathf.Cos(theta),
-                        Mathf.Cos(phi),
-                        Mathf.Sin(phi) * Mathf.Sin(theta)
-                    );
-
-                    // Stratified sandstone / basalt noise displacement
+                    float u = x / (float)lon, theta = u * Mathf.PI * 2f;
+                    Vector3 dir = new Vector3(Mathf.Sin(phi) * Mathf.Cos(theta), Mathf.Cos(phi), Mathf.Sin(phi) * Mathf.Sin(theta));
                     float n1 = Mathf.PerlinNoise(dir.x * 1.4f + seedX, dir.z * 1.4f + seedZ);
                     float n2 = Mathf.PerlinNoise(dir.y * 2.8f + seedZ, (dir.x + dir.z) * 1.8f + seedX);
                     float strata = Mathf.Sin(dir.y * 9f + n1 * 2.2f) * 0.08f;
                     float r = 0.72f + n1 * 0.36f + n2 * 0.16f + strata;
-
                     Vector3 p = new Vector3(dir.x * r * 1.15f, dir.y * r * 0.85f, dir.z * r * 1.10f);
-                    // Flatten underside slightly so boulders sit naturally embedded in canyon soil
                     if (p.y < -0.35f) p.y = -0.35f + (p.y + 0.35f) * 0.25f;
-
-                    verts.Add(p);
-                    uvs.Add(new Vector2(u * 2.5f, v * 2.5f));
+                    verts.Add(p); uvs.Add(new Vector2(u * 2.5f, v * 2.5f));
                 }
             }
-
             int stride = lon + 1;
             for (int y = 0; y < lat; y++)
-            {
                 for (int x = 0; x < lon; x++)
                 {
-                    int i0 = y * stride + x;
-                    int i1 = i0 + 1;
-                    int i2 = (y + 1) * stride + x;
-                    int i3 = i2 + 1;
-
-                    tris.Add(i0); tris.Add(i1); tris.Add(i2);
-                    tris.Add(i1); tris.Add(i3); tris.Add(i2);
+                    int i0 = y * stride + x, i1 = i0 + 1, i2 = (y + 1) * stride + x, i3 = i2 + 1;
+                    tris.Add(i0); tris.Add(i1); tris.Add(i2); tris.Add(i1); tris.Add(i3); tris.Add(i2);
                 }
-            }
-
             var mesh = new Mesh { name = "SculptedCanyonBoulder_" + idx };
-            mesh.SetVertices(verts);
-            mesh.SetUVs(0, uvs);
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateTangents();
-            mesh.RecalculateBounds();
+            mesh.SetVertices(verts); mesh.SetUVs(0, uvs); mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals(); mesh.RecalculateTangents(); mesh.RecalculateBounds();
             _boulderVariants[idx] = mesh;
             return mesh;
         }
 
-        /// <summary>
-        /// Spiked octahedral proximity plasma mine mesh (replaces plain orange cubes!).
-        /// </summary>
         public static Mesh GetSpikedMineMesh()
         {
             if (_spikedMineMesh != null) return _spikedMineMesh;
-
-            var verts = new List<Vector3>();
-            var uvs = new List<Vector2>();
-            var tris = new List<int>();
-
-            // 8 octahedral faces with extruded spikes
-            Vector3[] corners =
-            {
-                new Vector3(0, 0.55f, 0), new Vector3(0, -0.55f, 0),
-                new Vector3(0.55f, 0, 0), new Vector3(-0.55f, 0, 0),
-                new Vector3(0, 0, 0.55f), new Vector3(0, 0, -0.55f)
-            };
-            int[,] faces =
-            {
-                {0,4,2}, {0,2,5}, {0,5,3}, {0,3,4},
-                {1,2,4}, {1,5,2}, {1,3,5}, {1,4,3}
-            };
+            var verts = new List<Vector3>(); var uvs = new List<Vector2>(); var tris = new List<int>();
+            Vector3[] corners = { new Vector3(0,0.55f,0), new Vector3(0,-0.55f,0), new Vector3(0.55f,0,0), new Vector3(-0.55f,0,0), new Vector3(0,0,0.55f), new Vector3(0,0,-0.55f) };
+            int[,] faces = { {0,4,2}, {0,2,5}, {0,5,3}, {0,3,4}, {1,2,4}, {1,5,2}, {1,3,5}, {1,4,3} };
             for (int f = 0; f < 8; f++)
             {
-                Vector3 a = corners[faces[f, 0]];
-                Vector3 b = corners[faces[f, 1]];
-                Vector3 c = corners[faces[f, 2]];
-                Vector3 center = (a + b + c) / 3f;
-                Vector3 spike = center.normalized * 0.78f;
-                AddFlatTri(verts, uvs, tris, a, b, spike);
-                AddFlatTri(verts, uvs, tris, b, c, spike);
-                AddFlatTri(verts, uvs, tris, c, a, spike);
+                Vector3 a = corners[faces[f, 0]], b = corners[faces[f, 1]], c = corners[faces[f, 2]];
+                Vector3 spike = ((a + b + c) / 3f).normalized * 0.78f;
+                AddFlatTri(verts, uvs, tris, a, b, spike); AddFlatTri(verts, uvs, tris, b, c, spike); AddFlatTri(verts, uvs, tris, c, a, spike);
             }
-
             var mesh = new Mesh { name = "SpikedPlasmaMine" };
-            mesh.SetVertices(verts);
-            mesh.SetUVs(0, uvs);
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateTangents();
-            mesh.RecalculateBounds();
+            mesh.SetVertices(verts); mesh.SetUVs(0, uvs); mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals(); mesh.RecalculateTangents(); mesh.RecalculateBounds();
             _spikedMineMesh = mesh;
             return mesh;
         }
 
-        // ==================== COHESIVE WORLD STRUCTURES & PROPS ====================
+        // ==================== CANYON ARCHWAYS, ANCHORED PADS & PROPS ====================
+
+        /// <summary>
+        /// Towering natural sculpted Canyon Rock Archway framing each biome pass (walkable underneath!).
+        /// </summary>
+        public static GameObject CreateNaturalRockArchway(Vector3 center, float yRotDeg, Material cliffMat, Color crystalTint)
+        {
+            var root = new GameObject("NaturalRockArchway");
+            root.transform.position = center;
+            root.transform.rotation = Quaternion.Euler(0f, yRotDeg, 0f);
+
+            // Massive sculpted rock buttress pillars on Left & Right (18m wide walkable pass!)
+            SpawnArchBoulder(root.transform, new Vector3(-11.5f, 3.2f, 0f), new Vector3(5.2f, 7.2f, 6.2f), 15f, 0, cliffMat, true);
+            SpawnArchBoulder(root.transform, new Vector3( 11.5f, 3.2f, 0f), new Vector3(5.2f, 7.2f, 6.2f), 145f, 1, cliffMat, true);
+            SpawnArchBoulder(root.transform, new Vector3(-9.5f, 9.2f, 0f), new Vector3(4.6f, 5.2f, 5.4f), 35f, 2, cliffMat, true);
+            SpawnArchBoulder(root.transform, new Vector3( 9.5f, 9.2f, 0f), new Vector3(4.6f, 5.2f, 5.4f), 210f, 3, cliffMat, true);
+            // Sculpted overarching rock bridge high overhead (12m+ clearance for jetpacks & bosses!)
+            SpawnArchBoulder(root.transform, new Vector3(-4.2f, 13.4f, 0f), new Vector3(6.2f, 3.4f, 4.8f), 8f, 1, cliffMat, true);
+            SpawnArchBoulder(root.transform, new Vector3( 4.2f, 13.4f, 0f), new Vector3(6.2f, 3.4f, 4.8f), 172f, 0, cliffMat, true);
+            SpawnArchBoulder(root.transform, new Vector3( 0.0f, 14.5f, 0f), new Vector3(5.5f, 3.0f, 4.6f), 45f, 2, cliffMat, true);
+
+            // Subtle glowing trailway crystal markers embedded in each arch pillar
+            Material glowMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(crystalTint);
+            foreach (float sx in new[] { -8.6f, 8.6f })
+            {
+                var cry = new GameObject("ArchMarkerCrystal");
+                cry.transform.SetParent(root.transform, false);
+                cry.transform.localPosition = new Vector3(sx, 2.8f, 0f);
+                cry.transform.localScale = new Vector3(0.65f, 1.45f, 0.65f);
+                cry.transform.localRotation = Quaternion.Euler(0f, 0f, sx < 0 ? -18f : 18f);
+                cry.AddComponent<MeshFilter>().sharedMesh = GetFacetedCrystalMesh();
+                cry.AddComponent<MeshRenderer>().sharedMaterial = glowMat;
+            }
+            return root;
+        }
+
+        private static void SpawnArchBoulder(Transform parent, Vector3 localPos, Vector3 scale, float yRot, int variant, Material mat, bool collider)
+        {
+            GameObject prefab = Resources.Load<GameObject>("PolyHaven/boulder_01");
+            if (prefab != null)
+            {
+                var inst = Object.Instantiate(prefab, parent);
+                inst.name = "PolyHavenArchBoulder";
+                inst.transform.localPosition = localPos;
+                inst.transform.localRotation = Quaternion.Euler(variant * 17f, yRot, (variant % 2 == 0 ? 8f : -8f));
+                NormalizeImportedMeshToScale(inst, scale * 1.45f, mat, collider);
+                return;
+            }
+            var go = new GameObject("ArchStone");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = Quaternion.Euler(0f, yRot, 0f);
+            go.transform.localScale = scale;
+            Mesh m = GetSculptedBoulderMesh(variant);
+            go.AddComponent<MeshFilter>().sharedMesh = m;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            if (collider) { var mc = go.AddComponent<MeshCollider>(); mc.sharedMesh = m; mc.convex = true; }
+        }
+
+        private static Material _cachedPhRockMat;
+        private static Material _cachedPhBarrelMat;
+
+        private static Material GetPolyHavenRockMaterial(Material fallbackMat)
+        {
+            if (_cachedPhRockMat != null) return _cachedPhRockMat;
+            Texture2D phDiff = Resources.Load<Texture2D>("PolyHaven/textures/boulder_01_diff_1k");
+            Texture2D phNorm = Resources.Load<Texture2D>("PolyHaven/textures/boulder_01_nor_gl_1k");
+            if (phDiff != null)
+            {
+                _cachedPhRockMat = new Material(Shader.Find("Standard"));
+                _cachedPhRockMat.SetTexture("_MainTex", phDiff);
+                _cachedPhRockMat.color = new Color(0.62f, 0.52f, 0.45f);
+                if (phNorm != null)
+                {
+                    _cachedPhRockMat.SetTexture("_BumpMap", phNorm);
+                    _cachedPhRockMat.SetFloat("_BumpScale", 1.35f);
+                    _cachedPhRockMat.EnableKeyword("_NORMALMAP");
+                }
+                _cachedPhRockMat.SetFloat("_Metallic", 0.02f);
+                _cachedPhRockMat.SetFloat("_Glossiness", 0.16f);
+                return _cachedPhRockMat;
+            }
+            return fallbackMat;
+        }
+
+        private static Material GetPolyHavenBarrelMaterial()
+        {
+            if (_cachedPhBarrelMat != null) return _cachedPhBarrelMat;
+            Texture2D bDiff = Resources.Load<Texture2D>("PolyHaven/textures/Barrel_01_explosive_diff_1k");
+            Texture2D bNorm = Resources.Load<Texture2D>("PolyHaven/textures/Barrel_01_explosive_nor_gl_1k");
+            if (bDiff == null) return null;
+            _cachedPhBarrelMat = new Material(Shader.Find("Standard"));
+            _cachedPhBarrelMat.SetTexture("_MainTex", bDiff);
+            if (bNorm != null) { _cachedPhBarrelMat.SetTexture("_BumpMap", bNorm); _cachedPhBarrelMat.EnableKeyword("_NORMALMAP"); }
+            _cachedPhBarrelMat.SetFloat("_Metallic", 0.55f);
+            _cachedPhBarrelMat.SetFloat("_Glossiness", 0.42f);
+            return _cachedPhBarrelMat;
+        }
+
+        private static void NormalizeImportedMeshToScale(GameObject inst, Vector3 targetSize, Material fallbackMat, bool addCollider)
+        {
+            var rends = inst.GetComponentsInChildren<Renderer>();
+            if (rends.Length == 0) return;
+            Bounds b = rends[0].bounds;
+            for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
+            Vector3 cur = b.size;
+            float sx = cur.x > 0.01f ? targetSize.x / cur.x : 1f;
+            float sy = cur.y > 0.01f ? targetSize.y / cur.y : 1f;
+            float sz = cur.z > 0.01f ? targetSize.z / cur.z : 1f;
+            inst.transform.localScale = Vector3.Scale(inst.transform.localScale, new Vector3(sx, sy, sz));
+
+            Material rockPbr = GetPolyHavenRockMaterial(fallbackMat);
+            foreach (var r in rends)
+            {
+                if (rockPbr != null) r.sharedMaterial = rockPbr;
+                if (addCollider && r.GetComponent<Collider>() == null)
+                {
+                    var mf = r.GetComponent<MeshFilter>();
+                    if (mf != null && mf.sharedMesh != null)
+                    {
+                        var mc = r.gameObject.AddComponent<MeshCollider>();
+                        mc.sharedMesh = mf.sharedMesh;
+                        mc.convex = true;
+                    }
+                }
+            }
+        }
 
         public static GameObject CreateBeveledPad(string name, Vector3 pos, float radius, float heightScale, Material padMat, Color trimColor)
         {
@@ -322,83 +539,91 @@ namespace IdhHarness
             pad.transform.SetParent(root.transform, false);
             pad.transform.localScale = new Vector3(radius, heightScale, radius);
             pad.AddComponent<MeshFilter>().sharedMesh = GetBeveledOctagonPadMesh();
-            var mr = pad.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = padMat;
+            pad.AddComponent<MeshRenderer>().sharedMaterial = padMat;
             pad.AddComponent<MeshCollider>().sharedMesh = GetBeveledOctagonPadMesh();
 
-            // Subtle glowing conduit trim ring inlaid near the top rim
             Material trimMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(trimColor);
             for (int i = 0; i < 8; i++)
             {
                 float a = (i / 8f) * Mathf.PI * 2f;
-                var strip = AddDecoPart(root.transform, PrimitiveType.Cube,
-                    new Vector3(Mathf.Cos(a) * (radius * 0.80f), 0.25f * heightScale + 0.015f, Mathf.Sin(a) * (radius * 0.80f)),
-                    new Vector3(radius * 0.56f, 0.04f, 0.14f),
+                AddDecoPart(root.transform, PrimitiveType.Cube,
+                    new Vector3(Mathf.Cos(a) * (radius * 0.80f), 0.28f * heightScale + 0.015f, Mathf.Sin(a) * (radius * 0.80f)),
+                    new Vector3(radius * 0.54f, 0.04f, 0.14f),
                     new Vector3(0f, -a * Mathf.Rad2Deg + 90f, 0f),
                     trimMat);
-                strip.name = "TrimConduit_" + i;
             }
             return root;
         }
 
         public static GameObject CreateSculptedBoulder(Vector3 pos, Vector3 scale, float yRot, int variant, Material rockMat, bool withCollider)
         {
+            GameObject prefab = Resources.Load<GameObject>("PolyHaven/boulder_01");
+            if (prefab != null)
+            {
+                var inst = Object.Instantiate(prefab);
+                inst.name = "PolyHavenBoulder_" + variant;
+                inst.transform.position = pos;
+                inst.transform.rotation = Quaternion.Euler((variant - 1.5f) * 8f, yRot, (variant % 2 == 0 ? 5f : -5f));
+                NormalizeImportedMeshToScale(inst, scale * 1.35f, rockMat, withCollider);
+                return inst;
+            }
             var go = new GameObject("CanyonBoulder_" + variant);
             go.transform.position = pos;
             go.transform.rotation = Quaternion.Euler(0f, yRot, 0f);
             go.transform.localScale = scale;
-
             Mesh mesh = GetSculptedBoulderMesh(variant);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = rockMat;
-            if (withCollider)
-            {
-                var mc = go.AddComponent<MeshCollider>();
-                mc.sharedMesh = mesh;
-                mc.convex = true;
-            }
+            go.AddComponent<MeshRenderer>().sharedMaterial = rockMat;
+            if (withCollider) { var mc = go.AddComponent<MeshCollider>(); mc.sharedMesh = mesh; mc.convex = true; }
             return go;
         }
 
         public static GameObject CreateSatelliteRelayTower(Vector3 pos, Quaternion rot, Material metalMat, Material darkMat, Color beaconColor)
         {
+            // Use the real authored 3D Kenney Satellite Dish FBX enhanced with PBR metallic/normal maps!
+            GameObject dishPrefab = Resources.Load<GameObject>("Kenney/Models/satelliteDishLarge");
+            if (dishPrefab != null)
+            {
+                var rootReal = new GameObject("RealSatelliteRelayTower");
+                rootReal.transform.position = pos;
+                rootReal.transform.rotation = rot;
+                AddCustomMesh(rootReal.transform, GetBeveledOctagonPadMesh(), new Vector3(0f, 0.25f, 0f), new Vector3(2.2f, 1.3f, 2.2f), Vector3.zero, darkMat, true);
+
+                var dish = Object.Instantiate(dishPrefab, rootReal.transform);
+                dish.transform.localPosition = new Vector3(0f, 0.45f, 0f);
+                dish.transform.localScale = Vector3.one * 3.8f;
+                IdhProceduralPbr.EnhanceKenneyMaterials(dish, null, null);
+                foreach (var r in dish.GetComponentsInChildren<Renderer>())
+                {
+                    if (r.GetComponent<Collider>() == null) r.gameObject.AddComponent<BoxCollider>();
+                }
+                Material beaconGlow = IdhProceduralPbr.CreateCrystalEnergyMaterial(beaconColor);
+                AddDecoPart(rootReal.transform, PrimitiveType.Sphere, new Vector3(0f, 6.2f, 0f), Vector3.one * 0.34f, Vector3.zero, beaconGlow);
+                return rootReal;
+            }
+
             var root = new GameObject("SatelliteRelayTower");
             root.transform.position = pos;
             root.transform.rotation = rot;
-
             Material glowMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(beaconColor);
 
-            // Armored concrete/metal base plinth
-            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.5f, 0f), new Vector3(2.8f, 1.0f, 2.8f), new Vector3(0f, 45f, 0f), darkMat);
-            // Tapered central mast + diagonal support struts
-            AddSolidPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, 3.2f, 0f), new Vector3(0.45f, 2.6f, 0.45f), Vector3.zero, metalMat);
+            AddCustomMesh(root.transform, GetBeveledOctagonPadMesh(), new Vector3(0f, 0.4f, 0f), new Vector3(1.8f, 1.5f, 1.8f), Vector3.zero, darkMat, true);
+            AddSolidPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, 3.2f, 0f), new Vector3(0.42f, 2.6f, 0.42f), Vector3.zero, metalMat);
             for (int i = 0; i < 3; i++)
             {
                 float a = (i / 3f) * Mathf.PI * 2f;
                 AddDecoPart(root.transform, PrimitiveType.Cube,
                     new Vector3(Mathf.Cos(a) * 0.85f, 2.2f, Mathf.Sin(a) * 0.85f),
-                    new Vector3(0.18f, 3.6f, 0.18f),
-                    new Vector3(Mathf.Sin(a) * 18f, 0f, -Mathf.Cos(a) * 18f),
-                    darkMat);
+                    new Vector3(0.16f, 3.6f, 0.16f),
+                    new Vector3(Mathf.Sin(a) * 18f, 0f, -Mathf.Cos(a) * 18f), darkMat);
             }
-
-            // Gimbal head + curved parabolic dish tilted skyward
             var gimbal = new GameObject("DishGimbal");
             gimbal.transform.SetParent(root.transform, false);
             gimbal.transform.localPosition = new Vector3(0f, 5.8f, 0f);
             gimbal.transform.localRotation = Quaternion.Euler(-34f, 0f, 0f);
-
-            var dish = new GameObject("ParabolicDish");
-            dish.transform.SetParent(gimbal.transform, false);
-            dish.transform.localScale = Vector3.one * 2.15f;
-            dish.AddComponent<MeshFilter>().sharedMesh = GetParabolicDishMesh();
-            dish.AddComponent<MeshRenderer>().sharedMaterial = metalMat;
-
-            // Receiver needle + glowing signal tip
+            AddCustomMesh(gimbal.transform, GetParabolicDishMesh(), Vector3.zero, Vector3.one * 2.15f, Vector3.zero, metalMat, false);
             AddDecoPart(gimbal.transform, PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.95f), new Vector3(0.10f, 0.85f, 0.10f), new Vector3(90f, 0f, 0f), darkMat);
             AddDecoPart(gimbal.transform, PrimitiveType.Sphere, new Vector3(0f, 0f, 1.85f), Vector3.one * 0.36f, Vector3.zero, glowMat);
-
             return root;
         }
 
@@ -409,17 +634,34 @@ namespace IdhHarness
             root.transform.rotation = rot;
             Material glowMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(trimColor);
 
-            // Sloped armored bunker hull (not a flat box!)
-            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 1.6f, 0f), new Vector3(5.6f, 3.2f, 4.4f), Vector3.zero, darkMat);
-            // Angled armored side buttresses
-            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(-3.0f, 1.4f, 0f), new Vector3(1.1f, 3.1f, 3.8f), new Vector3(0f, 0f, -16f), metalMat);
-            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(3.0f, 1.4f, 0f), new Vector3(1.1f, 3.1f, 3.8f), new Vector3(0f, 0f, 16f), metalMat);
-            // Sloped roof cowling + comms vents
-            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 3.4f, -0.2f), new Vector3(5.2f, 0.65f, 4.8f), new Vector3(6f, 0f, 0f), metalMat);
-            // Glowing armored visor strip & side status strips
-            AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 2.35f, 2.25f), new Vector3(3.6f, 0.34f, 0.14f), Vector3.zero, glowMat);
-            AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.85f, 2.24f), new Vector3(2.2f, 1.7f, 0.16f), Vector3.zero, metalMat);
+            GameObject stationPrefab = Resources.Load<GameObject>("Kenney/Models/buildingOpen");
+            if (stationPrefab != null)
+            {
+                var bld = Object.Instantiate(stationPrefab, root.transform);
+                bld.transform.localPosition = Vector3.zero;
+                bld.transform.localScale = Vector3.one * 3.1f;
+                IdhProceduralPbr.EnhanceKenneyMaterials(bld, null, null);
+                foreach (var r in bld.GetComponentsInChildren<Renderer>())
+                    if (r.GetComponent<Collider>() == null) r.gameObject.AddComponent<BoxCollider>();
+            }
+            else
+            {
+                AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(0f, 1.8f, 0f), new Vector3(5.8f, 3.2f, 4.6f), Vector3.zero, darkMat, true);
+                AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 3.3f, -0.2f), new Vector3(4.8f, 0.55f, 4.4f), new Vector3(6f, 0f, 0f), metalMat);
+            }
 
+            // Place a photorealistic Poly Haven CC0 industrial barrel beside the shelter for real-world scale!
+            GameObject barrelPrefab = Resources.Load<GameObject>("PolyHaven/Barrel_01");
+            if (barrelPrefab != null)
+            {
+                var brl = Object.Instantiate(barrelPrefab, root.transform);
+                brl.transform.localPosition = new Vector3(3.4f, 0f, 1.4f);
+                brl.transform.localScale = Vector3.one * 1.4f;
+                Material bMat = GetPolyHavenBarrelMaterial();
+                if (bMat != null)
+                    foreach (var r in brl.GetComponentsInChildren<Renderer>()) r.sharedMaterial = bMat;
+            }
+            AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 3.55f, 2.35f), new Vector3(2.8f, 0.20f, 0.14f), Vector3.zero, glowMat);
             return root;
         }
 
@@ -427,24 +669,14 @@ namespace IdhHarness
         {
             var root = new GameObject("DecisionCrystalCore");
             Material glowMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(accent);
-
-            // Central cut crystal obelisk
-            var crystal = new GameObject("CoreCrystal");
-            crystal.transform.SetParent(root.transform, false);
-            crystal.transform.localPosition = new Vector3(0f, scale * 0.65f, 0f);
-            crystal.transform.localScale = Vector3.one * (scale * 0.55f);
-            crystal.AddComponent<MeshFilter>().sharedMesh = GetFacetedCrystalMesh();
-            crystal.AddComponent<MeshRenderer>().sharedMaterial = glowMat;
-
-            // Gyroscopic dark-metal containment prongs around the crystal
+            AddCustomMesh(root.transform, GetFacetedCrystalMesh(), new Vector3(0f, scale * 0.65f, 0f), Vector3.one * (scale * 0.55f), Vector3.zero, glowMat, false);
             for (int i = 0; i < 4; i++)
             {
                 float a = (i / 4f) * Mathf.PI * 2f;
-                AddDecoPart(root.transform, PrimitiveType.Cube,
-                    new Vector3(Mathf.Cos(a) * (scale * 0.42f), scale * 0.58f, Mathf.Sin(a) * (scale * 0.42f)),
-                    new Vector3(0.22f, scale * 0.72f, 0.22f),
-                    new Vector3(Mathf.Sin(a) * 14f, 0f, -Mathf.Cos(a) * 14f),
-                    darkMat);
+                AddCustomMesh(root.transform, GetTaperedLimbMesh(),
+                    new Vector3(Mathf.Cos(a) * (scale * 0.44f), scale * 1.02f, Mathf.Sin(a) * (scale * 0.44f)),
+                    new Vector3(0.9f, scale * 0.85f, 0.9f),
+                    new Vector3(Mathf.Sin(a) * 14f, 0f, -Mathf.Cos(a) * 14f), darkMat, false);
             }
             return root;
         }
@@ -453,15 +685,72 @@ namespace IdhHarness
         {
             var root = new GameObject("OptionCrystalTarget");
             Material glowMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(moveColor);
+            AddCustomMesh(root.transform, GetFacetedCrystalMesh(), Vector3.zero, new Vector3(1.15f, 1.35f, 1.15f), Vector3.zero, glowMat, false);
+            AddDecoPart(root.transform, PrimitiveType.Cylinder, Vector3.zero, new Vector3(1.15f, 0.08f, 1.15f), Vector3.zero, darkMat);
+            return root;
+        }
 
-            var crystal = new GameObject("FacetedCrystal");
-            crystal.transform.SetParent(root.transform, false);
-            crystal.transform.localScale = new Vector3(1.15f, 1.35f, 1.15f);
-            crystal.AddComponent<MeshFilter>().sharedMesh = GetFacetedCrystalMesh();
-            crystal.AddComponent<MeshRenderer>().sharedMaterial = glowMat;
+        /// <summary>
+        /// High-Detail Non-Blockout Plasma Ammo Canister & Emerald Syphon Orb Pickups!
+        /// </summary>
+        public static GameObject CreateAmmoCanisterPickupVisual(Material darkMat, Color glowCol)
+        {
+            var root = new GameObject("AmmoCanisterVisual");
+            Material glow = IdhProceduralPbr.CreateCrystalEnergyMaterial(glowCol);
+            AddCustomMesh(root.transform, GetAmmoCanisterMesh(), Vector3.zero, Vector3.one * 1.25f, new Vector3(18f, 0f, 12f), darkMat, false);
+            AddDecoPart(root.transform, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.58f, 0.22f, 0.58f), new Vector3(18f, 0f, 12f), glow);
+            AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, -0.45f, 0f), new Vector3(1.10f, 0.02f, 1.10f), Vector3.zero, IdhProceduralPbr.CreateTranslucentEnergyMaterial(glowCol, 0.35f));
+            return root;
+        }
 
-            // Metallic equatorial containment band
-            AddDecoPart(root.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(1.25f, 0.14f, 1.25f), new Vector3(0f, 45f, 0f), darkMat);
+        public static GameObject CreateSyphonHealthOrbVisual(Color glowCol)
+        {
+            var root = new GameObject("SyphonOrbVisual");
+            Material glow = IdhProceduralPbr.CreateCrystalEnergyMaterial(glowCol);
+            AddCustomMesh(root.transform, GetFacetedCrystalMesh(), Vector3.zero, Vector3.one * 0.45f, Vector3.zero, glow, false);
+            AddDecoPart(root.transform, PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.62f, Vector3.zero, IdhProceduralPbr.CreateTranslucentEnergyMaterial(glowCol, 0.28f));
+            return root;
+        }
+
+        /// <summary>
+        /// Placeable Twin-Barrel Auto-Sentry Turret (returns rotating `headTransform` for tracking enemies!).
+        /// </summary>
+        public static GameObject CreateSentryTurretVisual(Material metalMat, Material darkMat, Color glowCol, out Transform turretHead)
+        {
+            var root = new GameObject("AutoSentryTurret");
+            Material glow = IdhProceduralPbr.CreateCrystalEnergyMaterial(glowCol);
+
+            // Anchored Tripod Pedestal
+            AddCustomMesh(root.transform, GetBeveledOctagonPadMesh(), new Vector3(0f, 0.2f, 0f), new Vector3(1.5f, 1.2f, 1.5f), Vector3.zero, darkMat, false);
+            AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, 1.05f, 0f), new Vector3(0.55f, 0.75f, 0.55f), Vector3.zero, metalMat);
+
+            // Rotating Armored Weapon Head
+            var head = new GameObject("TurretHead");
+            head.transform.SetParent(root.transform, false);
+            head.transform.localPosition = new Vector3(0f, 1.95f, 0f);
+            AddCustomMesh(head.transform, GetCurvedFuselageMesh(), Vector3.zero, new Vector3(1.1f, 0.95f, 1.15f), Vector3.zero, darkMat, false);
+            AddDecoPart(head.transform, PrimitiveType.Sphere, new Vector3(0f, 0.32f, 0.38f), Vector3.one * 0.32f, Vector3.zero, glow);
+            AddDecoPart(head.transform, PrimitiveType.Cylinder, new Vector3(-0.34f, 0f, 0.95f), new Vector3(0.16f, 0.78f, 0.16f), new Vector3(90f, 0f, 0f), metalMat);
+            AddDecoPart(head.transform, PrimitiveType.Cylinder, new Vector3( 0.34f, 0f, 0.95f), new Vector3(0.16f, 0.78f, 0.16f), new Vector3(90f, 0f, 0f), metalMat);
+            AddDecoPart(head.transform, PrimitiveType.Sphere, new Vector3(-0.34f, 0f, 1.72f), Vector3.one * 0.14f, Vector3.zero, glow);
+            AddDecoPart(head.transform, PrimitiveType.Sphere, new Vector3( 0.34f, 0f, 1.72f), Vector3.one * 0.14f, Vector3.zero, glow);
+
+            turretHead = head.transform;
+            return root;
+        }
+
+        /// <summary>
+        /// Orbiting Autonomous Wingman Combat Drone companion!
+        /// </summary>
+        public static GameObject CreateCompanionDroneVisual(Material metalMat, Material darkMat, Color glowCol)
+        {
+            var root = new GameObject("CompanionWingmanDrone");
+            Material glow = IdhProceduralPbr.CreateCrystalEnergyMaterial(glowCol);
+            AddCustomMesh(root.transform, GetCurvedFuselageMesh(), Vector3.zero, new Vector3(0.75f, 0.65f, 0.90f), Vector3.zero, metalMat, false);
+            AddCustomMesh(root.transform, GetDeltaWingMesh(), new Vector3( 0.25f, 0f, 0f), new Vector3(0.55f, 0.55f, 0.55f), Vector3.zero, darkMat, false);
+            AddCustomMesh(root.transform, GetDeltaWingMesh(), new Vector3(-0.25f, 0f, 0f), new Vector3(-0.55f, 0.55f, 0.55f), Vector3.zero, darkMat, false);
+            AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 0.04f, 0.68f), Vector3.one * 0.24f, Vector3.zero, glow);
+            AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, 0f, -0.78f), new Vector3(0.28f, 0.12f, 0.28f), new Vector3(90f, 0f, 0f), glow);
             return root;
         }
 
@@ -470,17 +759,10 @@ namespace IdhHarness
             var root = new GameObject("PedestalVisual_" + perk);
             Material glowMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(color);
 
-            // Sleek octagonal metallic holo-projector plinth
-            var plinth = new GameObject("Plinth");
-            plinth.transform.SetParent(root.transform, false);
-            plinth.transform.localScale = new Vector3(1.15f, 2.2f, 1.15f);
-            plinth.AddComponent<MeshFilter>().sharedMesh = GetBeveledOctagonPadMesh();
-            plinth.AddComponent<MeshRenderer>().sharedMaterial = darkMat;
-
+            AddCustomMesh(root.transform, GetBeveledOctagonPadMesh(), Vector3.zero, new Vector3(1.15f, 1.4f, 1.15f), Vector3.zero, darkMat, false);
             AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, 0.75f, 0f), new Vector3(0.65f, 0.35f, 0.65f), Vector3.zero, metalMat);
             AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, 1.12f, 0f), new Vector3(0.72f, 0.04f, 0.72f), Vector3.zero, glowMat);
 
-            // Floating spinning 3D perk-specific hologram
             holoObj = new GameObject("PerkHolo_" + perk);
             holoObj.transform.SetParent(root.transform, false);
             holoObj.transform.localPosition = new Vector3(0f, 2.05f, 0f);
@@ -500,81 +782,55 @@ namespace IdhHarness
                     AddDecoPart(holoObj.transform, PrimitiveType.Cylinder, new Vector3(0.22f, 0f, 0f), new Vector3(0.24f, 0.48f, 0.24f), Vector3.zero, glowMat);
                     break;
                 case PerkKind.SpeedBoosters:
-                    AddDecoPart(holoObj.transform, PrimitiveType.Cube, new Vector3(0f, 0.18f, 0f), new Vector3(0.75f, 0.16f, 0.18f), new Vector3(0f, 0f, 28f), glowMat);
-                    AddDecoPart(holoObj.transform, PrimitiveType.Cube, new Vector3(0f, -0.18f, 0f), new Vector3(0.75f, 0.16f, 0.18f), new Vector3(0f, 0f, 28f), glowMat);
+                    AddCustomMesh(holoObj.transform, GetDeltaWingMesh(), new Vector3(-0.35f, 0f, 0f), Vector3.one * 0.55f, new Vector3(0f, 0f, 20f), glowMat, false);
                     break;
                 case PerkKind.ShieldMatrix:
-                    AddDecoPart(holoObj.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(0.78f, 0.92f, 0.14f), new Vector3(0f, 0f, 45f), glowMat);
+                    AddCustomMesh(holoObj.transform, GetArmoredPodMesh(), Vector3.zero, new Vector3(0.75f, 0.90f, 0.35f), Vector3.zero, glowMat, false);
                     break;
                 case PerkKind.MedGel:
-                    AddDecoPart(holoObj.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(0.28f, 0.88f, 0.22f), Vector3.zero, glowMat);
-                    AddDecoPart(holoObj.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(0.88f, 0.28f, 0.22f), Vector3.zero, glowMat);
+                    AddDecoPart(holoObj.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(0.26f, 0.86f, 0.22f), Vector3.zero, glowMat);
+                    AddDecoPart(holoObj.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(0.86f, 0.26f, 0.22f), Vector3.zero, glowMat);
                     break;
                 case PerkKind.AmmoSupply:
-                    AddDecoPart(holoObj.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(0.76f, 0.52f, 0.46f), Vector3.zero, darkMat);
-                    AddDecoPart(holoObj.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(0.82f, 0.16f, 0.52f), Vector3.zero, glowMat);
-                    AddDecoPart(holoObj.transform, PrimitiveType.Cylinder, new Vector3(-0.22f, 0.36f, 0f), new Vector3(0.14f, 0.18f, 0.14f), Vector3.zero, glowMat);
-                    AddDecoPart(holoObj.transform, PrimitiveType.Cylinder, new Vector3(0.22f, 0.36f, 0f), new Vector3(0.14f, 0.18f, 0.14f), Vector3.zero, glowMat);
+                    AddCustomMesh(holoObj.transform, GetAmmoCanisterMesh(), Vector3.zero, Vector3.one * 1.45f, new Vector3(16f, 0f, 14f), glowMat, false);
                     break;
                 case PerkKind.WeaponOverclock:
-                    AddDecoPart(holoObj.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(0.95f, 0.24f, 0.24f), new Vector3(0f, 0f, 35f), glowMat);
-                    AddDecoPart(holoObj.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(0.95f, 0.24f, 0.24f), new Vector3(0f, 0f, -35f), glowMat);
-                    AddDecoPart(holoObj.transform, PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.34f, Vector3.zero, darkMat);
+                    AddCustomMesh(holoObj.transform, GetFacetedCrystalMesh(), Vector3.zero, new Vector3(0.65f, 0.85f, 0.65f), new Vector3(0f, 0f, 25f), glowMat, false);
+                    break;
+                case PerkKind.CompanionDrone:
+                    AddCustomMesh(holoObj.transform, GetCurvedFuselageMesh(), Vector3.zero, Vector3.one * 0.65f, Vector3.zero, glowMat, false);
+                    AddCustomMesh(holoObj.transform, GetDeltaWingMesh(), new Vector3(0.2f, 0f, 0f), Vector3.one * 0.45f, Vector3.zero, glowMat, false);
+                    AddCustomMesh(holoObj.transform, GetDeltaWingMesh(), new Vector3(-0.2f, 0f, 0f), new Vector3(-0.45f, 0.45f, 0.45f), Vector3.zero, glowMat, false);
                     break;
                 default: // ApexDamageRelic
-                    var relic = new GameObject("RelicPrism");
-                    relic.transform.SetParent(holoObj.transform, false);
-                    relic.transform.localScale = Vector3.one * 0.72f;
-                    relic.AddComponent<MeshFilter>().sharedMesh = GetFacetedCrystalMesh();
-                    relic.AddComponent<MeshRenderer>().sharedMaterial = glowMat;
+                    AddCustomMesh(holoObj.transform, GetFacetedCrystalMesh(), Vector3.zero, Vector3.one * 0.72f, Vector3.zero, glowMat, false);
                     break;
             }
             return root;
         }
 
-        // ==================== ARTICULATED HIGH-FIDELITY PBR ENEMIES & ORDNANCE ====================
-
-        /// <summary>
-        /// Sleek finned Air-to-Surface Drop Bomb warhead with glowing red armed nose cone
-        /// (replaces boring yellow mine cubes — explodes on ground impact!).
-        /// </summary>
         public static GameObject CreateDropBombVisual(Material darkMat, Color glowCol)
         {
             var root = new GameObject("DropBombWarhead");
             Material glowMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(glowCol);
-
-            // Streamlined cylindrical warhead body + conical nose + 4 tail stabilizer fins
-            AddDecoPart(root.transform, PrimitiveType.Capsule, Vector3.zero, new Vector3(0.46f, 0.72f, 0.46f), Vector3.zero, darkMat);
-            AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, -0.62f, 0f), Vector3.one * 0.38f, Vector3.zero, glowMat);
-            AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.56f, 0f), new Vector3(0.92f, 0.36f, 0.08f), Vector3.zero, darkMat);
-            AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.56f, 0f), new Vector3(0.08f, 0.36f, 0.92f), Vector3.zero, darkMat);
-            AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, 0.10f, 0f), new Vector3(0.50f, 0.08f, 0.50f), Vector3.zero, glowMat);
+            AddCustomMesh(root.transform, GetCurvedFuselageMesh(), Vector3.zero, new Vector3(0.65f, 0.65f, 0.82f), new Vector3(90f, 0f, 0f), darkMat, false);
+            AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, -0.72f, 0f), Vector3.one * 0.34f, Vector3.zero, glowMat);
+            AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.56f, 0f), new Vector3(0.88f, 0.32f, 0.06f), Vector3.zero, darkMat);
+            AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.56f, 0f), new Vector3(0.06f, 0.32f, 0.88f), Vector3.zero, darkMat);
             return root;
         }
 
-        /// <summary>
-        /// Tactical glowing Plasma Frag Grenade thrown by the player with [G]!
-        /// </summary>
         public static GameObject CreatePlayerGrenadeVisual(Material darkMat, Color glowCol)
         {
             var root = new GameObject("PlasmaFragGrenade");
             Material glowMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(glowCol);
-            AddDecoPart(root.transform, PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.32f, Vector3.zero, darkMat);
-            AddDecoPart(root.transform, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.35f, 0.07f, 0.35f), Vector3.zero, glowMat);
-            AddDecoPart(root.transform, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.35f, 0.07f, 0.35f), new Vector3(90f, 0f, 0f), glowMat);
+            AddCustomMesh(root.transform, GetAmmoCanisterMesh(), Vector3.zero, Vector3.one * 0.82f, Vector3.zero, darkMat, false);
+            AddDecoPart(root.transform, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.42f, 0.08f, 0.42f), Vector3.zero, glowMat);
             return root;
         }
 
-        /// <summary>
-        /// Builds cohesive, realistic armored sci-fi combat units matching the 2K PBR world:
-        /// - GroundScout: Fast 4-legged Recon Spider-Stalker
-        /// - GroundRobot: Articulated bipedal Assault Strider
-        /// - GroundJuggernaut: Hulking Armored Bruiser with glowing front Energy Riot Shield
-        /// - AirStriker: Swept-wing stealth Interceptor Drone
-        /// - MiniBossGunship: Twin-nacelle armored VTOL Heavy Gunship
-        /// - SectorBoss: Aerial Multi-Deck Command Dreadnought
-        /// - GroundBossColossus: Towering Quad-Legged Goliath Siege Behemoth Ground Boss!
-        /// </summary>
+        // ==================== NON-BLOCKOUT SCULPTED ENEMIES & BOSSES ====================
+
         public static GameObject BuildHighFidelityEnemy(
             EnemyKind kind,
             Color accentColor,
@@ -586,216 +842,142 @@ namespace IdhHarness
             animPartA = null;
             animPartB = null;
 
-            Material armorMat = new Material(darkMat) { color = Color.Lerp(new Color(0.20f, 0.23f, 0.28f), accentColor, 0.22f) };
-            Material plateMat = new Material(metalMat) { color = Color.Lerp(new Color(0.45f, 0.50f, 0.56f), accentColor, 0.16f) };
+            Material armorMat = new Material(darkMat) { color = Color.Lerp(new Color(0.18f, 0.21f, 0.26f), accentColor, 0.22f) };
+            Material plateMat = new Material(metalMat) { color = Color.Lerp(new Color(0.46f, 0.52f, 0.60f), accentColor, 0.16f) };
             Material glowMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(accentColor);
-
             var root = new GameObject("UnitMesh_" + kind);
 
             if (kind == EnemyKind.GroundScout)
             {
-                // Low-slung fast 4-legged Recon Spider-Stalker!
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.95f, 0f), new Vector3(1.15f, 0.42f, 1.45f), new Vector3(6f, 0f, 0f), armorMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 1.12f, 0.35f), new Vector3(0.75f, 0.26f, 0.80f), new Vector3(-12f, 0f, 0f), plateMat);
-                // Dual glowing hunter eyes + rear sensor fin
-                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(-0.22f, 1.04f, 0.76f), Vector3.one * 0.18f, Vector3.zero, glowMat);
-                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0.22f, 1.04f, 0.76f), Vector3.one * 0.18f, Vector3.zero, glowMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 1.38f, -0.45f), new Vector3(0.10f, 0.55f, 0.48f), new Vector3(-24f, 0f, 0f), glowMat);
+                // Sculpted Curved Carapace Arachnid Stalker (4 tapered legs!)
+                AddCustomMesh(root.transform, GetCurvedFuselageMesh(), new Vector3(0f, 0.92f, 0f), new Vector3(1.10f, 0.72f, 0.98f), Vector3.zero, armorMat, false);
+                AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(0f, 1.08f, 0.15f), new Vector3(0.85f, 0.42f, 0.95f), Vector3.zero, plateMat, false);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(-0.22f, 1.02f, 0.88f), Vector3.one * 0.20f, Vector3.zero, glowMat);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3( 0.22f, 1.02f, 0.88f), Vector3.one * 0.20f, Vector3.zero, glowMat);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 1.15f, -0.58f), Vector3.one * 0.36f, Vector3.zero, glowMat);
 
-                var leftPair = new GameObject("SpiderLegsLeft");
-                leftPair.transform.SetParent(root.transform, false);
-                leftPair.transform.localPosition = new Vector3(-0.55f, 0.90f, 0f);
-                foreach (float zOff in new[] { 0.48f, -0.48f })
+                var leftPair = new GameObject("SpiderLegsL"); leftPair.transform.SetParent(root.transform, false); leftPair.transform.localPosition = new Vector3(-0.48f, 0.92f, 0f);
+                var rightPair = new GameObject("SpiderLegsR"); rightPair.transform.SetParent(root.transform, false); rightPair.transform.localPosition = new Vector3(0.48f, 0.92f, 0f);
+                foreach (float zOff in new[] { 0.44f, -0.44f })
                 {
-                    AddDecoPart(leftPair.transform, PrimitiveType.Cube, new Vector3(-0.42f, 0.08f, zOff), new Vector3(0.82f, 0.14f, 0.16f), new Vector3(0f, 0f, 24f), plateMat);
-                    AddDecoPart(leftPair.transform, PrimitiveType.Cube, new Vector3(-0.82f, -0.42f, zOff), new Vector3(0.14f, 0.95f, 0.14f), new Vector3(0f, 0f, -14f), armorMat);
+                    AddCustomMesh(leftPair.transform, GetTaperedLimbMesh(), new Vector3(-0.55f, 0.10f, zOff), new Vector3(0.85f, 1.10f, 0.85f), new Vector3(0f, 0f, -28f), plateMat, false);
+                    AddCustomMesh(rightPair.transform, GetTaperedLimbMesh(), new Vector3( 0.55f, 0.10f, zOff), new Vector3(0.85f, 1.10f, 0.85f), new Vector3(0f, 0f,  28f), plateMat, false);
                 }
-
-                var rightPair = new GameObject("SpiderLegsRight");
-                rightPair.transform.SetParent(root.transform, false);
-                rightPair.transform.localPosition = new Vector3(0.55f, 0.90f, 0f);
-                foreach (float zOff in new[] { 0.48f, -0.48f })
-                {
-                    AddDecoPart(rightPair.transform, PrimitiveType.Cube, new Vector3(0.42f, 0.08f, zOff), new Vector3(0.82f, 0.14f, 0.16f), new Vector3(0f, 0f, -24f), plateMat);
-                    AddDecoPart(rightPair.transform, PrimitiveType.Cube, new Vector3(0.82f, -0.42f, zOff), new Vector3(0.14f, 0.95f, 0.14f), new Vector3(0f, 0f, 14f), armorMat);
-                }
-
-                animPartA = leftPair.transform;
-                animPartB = rightPair.transform;
+                animPartA = leftPair.transform; animPartB = rightPair.transform;
             }
             else if (kind == EnemyKind.GroundJuggernaut)
             {
-                // Hulking Heavy Armored Riot-Shield Bruiser (~3.3m tall!)
+                // Curved Armored Juggernaut Titan + Curved Energy Riot Shield!
                 Material energyShieldMat = IdhProceduralPbr.CreateTranslucentEnergyMaterial(new Color(1.0f, 0.52f, 0.14f), 0.34f);
+                AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(0f, 2.05f, 0f), new Vector3(1.85f, 1.45f, 1.50f), Vector3.zero, armorMat, false);
+                AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(-1.05f, 2.48f, 0f), new Vector3(0.75f, 0.65f, 0.85f), new Vector3(0f, 0f, 18f), plateMat, false);
+                AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3( 1.05f, 2.48f, 0f), new Vector3(0.75f, 0.65f, 0.85f), new Vector3(0f, 0f, -18f), plateMat, false);
+                // Armored Dome Helmet + Glowing Crit Visor
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 2.86f, 0.10f), new Vector3(0.72f, 0.56f, 0.72f), Vector3.zero, plateMat);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 2.88f, 0.42f), new Vector3(0.52f, 0.18f, 0.18f), Vector3.zero, glowMat);
+                // Heavy Mortar Cannon + Energy Riot Shield
+                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(1.18f, 2.55f, 0.58f), new Vector3(0.36f, 0.92f, 0.36f), new Vector3(90f, 0f, 0f), armorMat);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(1.18f, 2.55f, 1.45f), Vector3.one * 0.28f, Vector3.zero, glowMat);
+                AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(-0.78f, 1.85f, 1.05f), new Vector3(1.35f, 1.95f, 0.20f), new Vector3(0f, -14f, 0f), energyShieldMat, false);
 
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 2.05f, 0f), new Vector3(1.85f, 1.35f, 1.25f), Vector3.zero, armorMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(-1.05f, 2.45f, 0f), new Vector3(0.65f, 0.72f, 1.05f), new Vector3(0f, 0f, 18f), plateMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(1.05f, 2.45f, 0f), new Vector3(0.65f, 0.72f, 1.05f), new Vector3(0f, 0f, -18f), plateMat);
-                // Recessed Armored Helmet + Glowing Orange Visor Weakpoint
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 2.86f, 0.15f), new Vector3(0.70f, 0.44f, 0.65f), Vector3.zero, plateMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 2.86f, 0.49f), new Vector3(0.56f, 0.16f, 0.08f), Vector3.zero, glowMat);
-                // Heavy Right-Shoulder Plasma Cannon
-                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(1.18f, 2.55f, 0.58f), new Vector3(0.38f, 0.95f, 0.38f), new Vector3(90f, 0f, 0f), armorMat);
-                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(1.18f, 2.55f, 1.48f), Vector3.one * 0.30f, Vector3.zero, glowMat);
-                // Left-Arm Mounted Glowing Riot Energy Shield!
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(-0.78f, 1.85f, 1.02f), new Vector3(1.55f, 2.25f, 0.14f), new Vector3(0f, -12f, 0f), energyShieldMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(-0.78f, 1.85f, 0.95f), new Vector3(0.30f, 1.90f, 0.20f), new Vector3(0f, -12f, 0f), armorMat);
-
-                var leftLeg = new GameObject("HeavyLegL");
-                leftLeg.transform.SetParent(root.transform, false);
-                leftLeg.transform.localPosition = new Vector3(-0.56f, 1.38f, 0f);
-                AddDecoPart(leftLeg.transform, PrimitiveType.Cube, new Vector3(0f, -0.65f, 0f), new Vector3(0.52f, 1.35f, 0.56f), Vector3.zero, plateMat);
-                AddDecoPart(leftLeg.transform, PrimitiveType.Cube, new Vector3(0f, -1.28f, 0.14f), new Vector3(0.62f, 0.24f, 0.85f), Vector3.zero, armorMat);
-
-                var rightLeg = new GameObject("HeavyLegR");
-                rightLeg.transform.SetParent(root.transform, false);
-                rightLeg.transform.localPosition = new Vector3(0.56f, 1.38f, 0f);
-                AddDecoPart(rightLeg.transform, PrimitiveType.Cube, new Vector3(0f, -0.65f, 0f), new Vector3(0.52f, 1.35f, 0.56f), Vector3.zero, plateMat);
-                AddDecoPart(rightLeg.transform, PrimitiveType.Cube, new Vector3(0f, -1.28f, 0.14f), new Vector3(0.62f, 0.24f, 0.85f), Vector3.zero, armorMat);
-
-                animPartA = leftLeg.transform;
-                animPartB = rightLeg.transform;
+                var leftLeg = new GameObject("HeavyLegL"); leftLeg.transform.SetParent(root.transform, false); leftLeg.transform.localPosition = new Vector3(-0.56f, 1.38f, 0f);
+                var rightLeg = new GameObject("HeavyLegR"); rightLeg.transform.SetParent(root.transform, false); rightLeg.transform.localPosition = new Vector3( 0.56f, 1.38f, 0f);
+                AddCustomMesh(leftLeg.transform, GetTaperedLimbMesh(), Vector3.zero, new Vector3(1.75f, 1.38f, 1.75f), Vector3.zero, plateMat, false);
+                AddCustomMesh(rightLeg.transform, GetTaperedLimbMesh(), Vector3.zero, new Vector3(1.75f, 1.38f, 1.75f), Vector3.zero, plateMat, false);
+                animPartA = leftLeg.transform; animPartB = rightLeg.transform;
             }
             else if (kind == EnemyKind.GroundBossColossus)
             {
-                // TOWERING QUAD-LEGGED GROUND BOSS — GOLIATH SIEGE BEHEMOTH (~7.2m TALL!)
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 4.4f, 0f), new Vector3(4.2f, 2.4f, 4.8f), Vector3.zero, armorMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 5.8f, -0.4f), new Vector3(3.1f, 1.35f, 3.6f), new Vector3(6f, 0f, 0f), plateMat);
-                // Glowing Front Siege Eye + Armored Jaw Plates
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 4.65f, 2.48f), new Vector3(2.8f, 0.65f, 0.28f), Vector3.zero, glowMat);
-                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 4.25f, 0f), Vector3.one * 2.1f, Vector3.zero, glowMat);
-                // Massive Dorsal Artillery Mortar Cannon tilted upward!
-                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, 7.1f, 0.35f), new Vector3(0.95f, 2.3f, 0.95f), new Vector3(52f, 0f, 0f), armorMat);
+                // Towering Sculpted Quad-Legged Goliath Siege Behemoth (~7.5m tall!)
+                AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(0f, 4.5f, 0f), new Vector3(4.2f, 2.5f, 4.6f), Vector3.zero, armorMat, false);
+                AddCustomMesh(root.transform, GetCurvedFuselageMesh(), new Vector3(0f, 5.8f, 0.2f), new Vector3(2.8f, 1.6f, 2.6f), Vector3.zero, plateMat, false);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 4.7f, 2.3f), new Vector3(2.2f, 0.72f, 0.55f), Vector3.zero, glowMat);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 4.2f, 0f), Vector3.one * 2.2f, Vector3.zero, glowMat);
+                // Dorsal Siege Mortar + Twin Side Gatling Nacelles
+                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, 7.1f, 0.35f), new Vector3(0.90f, 2.3f, 0.90f), new Vector3(52f, 0f, 0f), armorMat);
                 AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 8.2f, 1.85f), Vector3.one * 0.72f, Vector3.zero, glowMat);
-                // Twin Heavy Side Plasma Gatling Pods
-                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(-2.65f, 4.4f, 1.35f), new Vector3(0.68f, 1.85f, 0.68f), new Vector3(90f, 0f, 0f), plateMat);
-                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(2.65f, 4.4f, 1.35f), new Vector3(0.68f, 1.85f, 0.68f), new Vector3(90f, 0f, 0f), plateMat);
-                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(-2.65f, 4.4f, 3.15f), Vector3.one * 0.55f, Vector3.zero, glowMat);
-                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(2.65f, 4.4f, 3.15f), Vector3.one * 0.55f, Vector3.zero, glowMat);
+                AddCustomMesh(root.transform, GetCurvedFuselageMesh(), new Vector3(-2.65f, 4.4f, 0.8f), new Vector3(1.2f, 1.1f, 2.2f), Vector3.zero, plateMat, false);
+                AddCustomMesh(root.transform, GetCurvedFuselageMesh(), new Vector3( 2.65f, 4.4f, 0.8f), new Vector3(1.2f, 1.1f, 2.2f), Vector3.zero, plateMat, false);
 
-                // 4 Articulated Hydraulic Titan Legs (grouped into diagonal pairs for heavy stomping stride!)
-                var legGroupA = new GameObject("ColossusLegsA");
-                legGroupA.transform.SetParent(root.transform, false);
-                legGroupA.transform.localPosition = new Vector3(0f, 3.4f, 0f);
-                foreach (Vector2 corner in new[] { new Vector2(-2.2f, 1.8f), new Vector2(2.2f, -1.8f) })
-                {
-                    AddDecoPart(legGroupA.transform, PrimitiveType.Cube, new Vector3(corner.x, -1.4f, corner.y), new Vector3(0.95f, 3.4f, 0.95f), new Vector3(0f, 0f, corner.x > 0 ? -12f : 12f), plateMat);
-                    AddDecoPart(legGroupA.transform, PrimitiveType.Cube, new Vector3(corner.x * 1.15f, -3.1f, corner.y), new Vector3(1.35f, 0.55f, 1.55f), Vector3.zero, armorMat);
-                }
-
-                var legGroupB = new GameObject("ColossusLegsB");
-                legGroupB.transform.SetParent(root.transform, false);
-                legGroupB.transform.localPosition = new Vector3(0f, 3.4f, 0f);
-                foreach (Vector2 corner in new[] { new Vector2(2.2f, 1.8f), new Vector2(-2.2f, -1.8f) })
-                {
-                    AddDecoPart(legGroupB.transform, PrimitiveType.Cube, new Vector3(corner.x, -1.4f, corner.y), new Vector3(0.95f, 3.4f, 0.95f), new Vector3(0f, 0f, corner.x > 0 ? -12f : 12f), plateMat);
-                    AddDecoPart(legGroupB.transform, PrimitiveType.Cube, new Vector3(corner.x * 1.15f, -3.1f, corner.y), new Vector3(1.35f, 0.55f, 1.55f), Vector3.zero, armorMat);
-                }
-
-                animPartA = legGroupA.transform;
-                animPartB = legGroupB.transform;
+                var legA = new GameObject("ColossusLegsA"); legA.transform.SetParent(root.transform, false); legA.transform.localPosition = new Vector3(0f, 3.6f, 0f);
+                var legB = new GameObject("ColossusLegsB"); legB.transform.SetParent(root.transform, false); legB.transform.localPosition = new Vector3(0f, 3.6f, 0f);
+                foreach (Vector2 c in new[] { new Vector2(-2.2f, 1.8f), new Vector2(2.2f, -1.8f) })
+                    AddCustomMesh(legA.transform, GetTaperedLimbMesh(), new Vector3(c.x, 0f, c.y), new Vector3(3.4f, 3.6f, 3.4f), new Vector3(0f, 0f, c.x > 0 ? -12f : 12f), plateMat, false);
+                foreach (Vector2 c in new[] { new Vector2(2.2f, 1.8f), new Vector2(-2.2f, -1.8f) })
+                    AddCustomMesh(legB.transform, GetTaperedLimbMesh(), new Vector3(c.x, 0f, c.y), new Vector3(3.4f, 3.6f, 3.4f), new Vector3(0f, 0f, c.x > 0 ? -12f : 12f), plateMat, false);
+                animPartA = legA.transform; animPartB = legB.transform;
             }
             else if (kind == EnemyKind.GroundRobot)
             {
-                // Armored Bipedal Assault Strider (height ~2.7m, feet at y=0)
-                // Torso & sloped chest plate
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 1.75f, 0f), new Vector3(1.15f, 0.95f, 0.85f), new Vector3(8f, 0f, 0f), armorMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 1.92f, 0.32f), new Vector3(0.95f, 0.45f, 0.40f), new Vector3(-16f, 0f, 0f), plateMat);
-                // Armored Head + Glowing Predator Visor
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 2.38f, 0.08f), new Vector3(0.58f, 0.36f, 0.56f), Vector3.zero, armorMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 2.38f, 0.36f), new Vector3(0.46f, 0.12f, 0.08f), Vector3.zero, glowMat);
-                // Twin Shoulder Plasma Cannon Pods
-                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(-0.78f, 2.02f, 0.22f), new Vector3(0.24f, 0.58f, 0.24f), new Vector3(90f, 0f, 0f), plateMat);
-                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0.78f, 2.02f, 0.22f), new Vector3(0.24f, 0.58f, 0.24f), new Vector3(90f, 0f, 0f), plateMat);
-                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(-0.78f, 2.02f, 0.78f), Vector3.one * 0.20f, Vector3.zero, glowMat);
-                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0.78f, 2.02f, 0.78f), Vector3.one * 0.20f, Vector3.zero, glowMat);
-                // Glowing Rear Reactor Core
-                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 1.80f, -0.45f), Vector3.one * 0.34f, Vector3.zero, glowMat);
+                // Sleek Tapered Bipedal Assault Strider (octagonal curved torso + dome head + tapered legs!)
+                AddCustomMesh(root.transform, GetArmoredPodMesh(), new Vector3(0f, 1.80f, 0f), new Vector3(1.15f, 1.05f, 1.05f), new Vector3(8f, 0f, 0f), armorMat, false);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 2.42f, 0.08f), new Vector3(0.56f, 0.44f, 0.56f), Vector3.zero, plateMat);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 2.42f, 0.34f), new Vector3(0.42f, 0.14f, 0.14f), Vector3.zero, glowMat);
+                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(-0.76f, 2.02f, 0.22f), new Vector3(0.22f, 0.58f, 0.22f), new Vector3(90f, 0f, 0f), plateMat);
+                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3( 0.76f, 2.02f, 0.22f), new Vector3(0.22f, 0.58f, 0.22f), new Vector3(90f, 0f, 0f), plateMat);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 1.82f, -0.48f), Vector3.one * 0.34f, Vector3.zero, glowMat);
 
-                // Articulated Left & Right Legs (pivoted at hips for striding animation!)
-                var leftLeg = new GameObject("LeftLeg");
-                leftLeg.transform.SetParent(root.transform, false);
-                leftLeg.transform.localPosition = new Vector3(-0.38f, 1.25f, 0f);
-                AddDecoPart(leftLeg.transform, PrimitiveType.Cube, new Vector3(0f, -0.35f, 0.08f), new Vector3(0.26f, 0.72f, 0.30f), new Vector3(-12f, 0f, 0f), plateMat);
-                AddDecoPart(leftLeg.transform, PrimitiveType.Cube, new Vector3(0f, -0.92f, -0.05f), new Vector3(0.22f, 0.68f, 0.26f), new Vector3(12f, 0f, 0f), armorMat);
-                AddDecoPart(leftLeg.transform, PrimitiveType.Cube, new Vector3(0f, -1.20f, 0.12f), new Vector3(0.32f, 0.16f, 0.52f), Vector3.zero, armorMat);
-
-                var rightLeg = new GameObject("RightLeg");
-                rightLeg.transform.SetParent(root.transform, false);
-                rightLeg.transform.localPosition = new Vector3(0.38f, 1.25f, 0f);
-                AddDecoPart(rightLeg.transform, PrimitiveType.Cube, new Vector3(0f, -0.35f, 0.08f), new Vector3(0.26f, 0.72f, 0.30f), new Vector3(-12f, 0f, 0f), plateMat);
-                AddDecoPart(rightLeg.transform, PrimitiveType.Cube, new Vector3(0f, -0.92f, -0.05f), new Vector3(0.22f, 0.68f, 0.26f), new Vector3(12f, 0f, 0f), armorMat);
-                AddDecoPart(rightLeg.transform, PrimitiveType.Cube, new Vector3(0f, -1.20f, 0.12f), new Vector3(0.32f, 0.16f, 0.52f), Vector3.zero, armorMat);
-
-                animPartA = leftLeg.transform;
-                animPartB = rightLeg.transform;
+                var leftLeg = new GameObject("LeftLeg"); leftLeg.transform.SetParent(root.transform, false); leftLeg.transform.localPosition = new Vector3(-0.36f, 1.28f, 0f);
+                var rightLeg = new GameObject("RightLeg"); rightLeg.transform.SetParent(root.transform, false); rightLeg.transform.localPosition = new Vector3( 0.36f, 1.28f, 0f);
+                AddCustomMesh(leftLeg.transform, GetTaperedLimbMesh(), Vector3.zero, new Vector3(1.15f, 1.28f, 1.15f), Vector3.zero, plateMat, false);
+                AddCustomMesh(rightLeg.transform, GetTaperedLimbMesh(), Vector3.zero, new Vector3(1.15f, 1.28f, 1.15f), Vector3.zero, plateMat, false);
+                animPartA = leftLeg.transform; animPartB = rightLeg.transform;
             }
             else if (kind == EnemyKind.AirStriker)
             {
-                // Sleek Swept-Wing Stealth Interceptor Drone
-                AddDecoPart(root.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(0.82f, 0.44f, 1.95f), Vector3.zero, armorMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.12f, 0.85f), new Vector3(0.54f, 0.28f, 0.72f), new Vector3(14f, 0f, 0f), plateMat);
-                // Swept Wings
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(-1.15f, -0.04f, -0.15f), new Vector3(1.75f, 0.12f, 0.75f), new Vector3(0f, 22f, -8f), plateMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(1.15f, -0.04f, -0.15f), new Vector3(1.75f, 0.12f, 0.75f), new Vector3(0f, -22f, 8f), plateMat);
-                // Glowing Front Optical Eye + Twin Rear Ion Thrusters
-                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 0.04f, 1.05f), new Vector3(0.36f, 0.20f, 0.24f), Vector3.zero, glowMat);
-                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(-0.32f, 0f, -1.05f), new Vector3(0.26f, 0.22f, 0.26f), new Vector3(90f, 0f, 0f), glowMat);
-                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0.32f, 0f, -1.05f), new Vector3(0.26f, 0.22f, 0.26f), new Vector3(90f, 0f, 0f), glowMat);
+                // Sleek Curved-Fuselage Swept-Delta Stealth Interceptor!
+                AddCustomMesh(root.transform, GetCurvedFuselageMesh(), Vector3.zero, new Vector3(1.05f, 0.85f, 1.35f), Vector3.zero, armorMat, false);
+                AddCustomMesh(root.transform, GetDeltaWingMesh(), new Vector3( 0.32f, 0f, -0.10f), new Vector3(1.15f, 1.0f, 1.15f), Vector3.zero, plateMat, false);
+                AddCustomMesh(root.transform, GetDeltaWingMesh(), new Vector3(-0.32f, 0f, -0.10f), new Vector3(-1.15f, 1.0f, 1.15f), Vector3.zero, plateMat, false);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 0.08f, 1.05f), new Vector3(0.38f, 0.24f, 0.30f), Vector3.zero, glowMat);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 0f, -1.28f), new Vector3(0.42f, 0.30f, 0.32f), Vector3.zero, glowMat);
             }
             else if (kind == EnemyKind.MiniBossGunship)
             {
-                // Heavy Twin-Nacelle Armored VTOL Gunship
-                AddDecoPart(root.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(1.85f, 1.05f, 3.2f), Vector3.zero, armorMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.35f, 0.95f), new Vector3(1.35f, 0.58f, 1.45f), new Vector3(12f, 0f, 0f), plateMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.32f, 1.68f), new Vector3(1.12f, 0.28f, 0.18f), Vector3.zero, glowMat);
-                // Wing Pylons & Twin Engine Nacelles
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.10f, -0.25f), new Vector3(4.6f, 0.24f, 1.15f), Vector3.zero, plateMat);
-                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(-2.15f, 0.10f, -0.15f), new Vector3(0.85f, 1.45f, 0.85f), new Vector3(90f, 0f, 0f), armorMat);
-                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(2.15f, 0.10f, -0.15f), new Vector3(0.85f, 1.45f, 0.85f), new Vector3(90f, 0f, 0f), armorMat);
-                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(-2.15f, 0.10f, -1.55f), Vector3.one * 0.65f, Vector3.zero, glowMat);
-                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(2.15f, 0.10f, -1.55f), Vector3.one * 0.65f, Vector3.zero, glowMat);
-
-                var rotor = new GameObject("TopRadarArray");
-                rotor.transform.SetParent(root.transform, false);
-                rotor.transform.localPosition = new Vector3(0f, 0.85f, -0.45f);
-                AddDecoPart(rotor.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(1.6f, 0.12f, 0.28f), Vector3.zero, glowMat);
+                // Aerodynamic Twin-Nacelle VTOL Heavy Gunship
+                AddCustomMesh(root.transform, GetCurvedFuselageMesh(), Vector3.zero, new Vector3(2.0f, 1.55f, 2.25f), Vector3.zero, armorMat, false);
+                AddCustomMesh(root.transform, GetDeltaWingMesh(), new Vector3( 0.75f, 0.1f, -0.2f), new Vector3(1.55f, 1.3f, 1.45f), Vector3.zero, plateMat, false);
+                AddCustomMesh(root.transform, GetDeltaWingMesh(), new Vector3(-0.75f, 0.1f, -0.2f), new Vector3(-1.55f, 1.3f, 1.45f), Vector3.zero, plateMat, false);
+                AddCustomMesh(root.transform, GetCurvedFuselageMesh(), new Vector3(-2.15f, 0.05f, -0.2f), new Vector3(0.85f, 0.85f, 1.45f), Vector3.zero, armorMat, false);
+                AddCustomMesh(root.transform, GetCurvedFuselageMesh(), new Vector3( 2.15f, 0.05f, -0.2f), new Vector3(0.85f, 0.85f, 1.45f), Vector3.zero, armorMat, false);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 0.25f, 1.75f), new Vector3(0.95f, 0.42f, 0.45f), Vector3.zero, glowMat);
+                var rotor = new GameObject("TopRadarArray"); rotor.transform.SetParent(root.transform, false); rotor.transform.localPosition = new Vector3(0f, 0.95f, -0.35f);
+                AddDecoPart(rotor.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(1.8f, 0.10f, 0.24f), Vector3.zero, glowMat);
                 animPartA = rotor.transform;
             }
-            else // SectorBoss
+            else // SectorBoss (Aerial Dreadnought)
             {
-                // Massive Multi-Deck Hovering Command Dreadnought!
-                AddDecoPart(root.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(3.4f, 1.85f, 5.6f), Vector3.zero, armorMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.85f, 0.6f), new Vector3(2.4f, 1.15f, 3.2f), new Vector3(8f, 0f, 0f), plateMat);
-                // Swept Heavy Fortress Wings (4 wing pods)
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(-3.6f, 0.1f, -0.2f), new Vector3(4.6f, 0.55f, 2.5f), new Vector3(0f, 18f, -10f), armorMat);
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(3.6f, 0.1f, -0.2f), new Vector3(4.6f, 0.55f, 2.5f), new Vector3(0f, -18f, 10f), armorMat);
-                // Glowing Front Siege Visor + Twin Forward Rail Cannons
-                AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.85f, 2.25f), new Vector3(1.85f, 0.42f, 0.25f), Vector3.zero, glowMat);
-                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(-1.65f, -0.25f, 2.4f), new Vector3(0.45f, 1.85f, 0.45f), new Vector3(90f, 0f, 0f), plateMat);
-                AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(1.65f, -0.25f, 2.4f), new Vector3(0.45f, 1.85f, 0.45f), new Vector3(90f, 0f, 0f), plateMat);
-                // Exposed Glowing Core + Rotating Armored Gyro Shield Ring!
-                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, -0.75f, 0.4f), Vector3.one * 1.45f, Vector3.zero, glowMat);
+                AddCustomMesh(root.transform, GetCurvedFuselageMesh(), Vector3.zero, new Vector3(3.4f, 2.4f, 3.8f), Vector3.zero, armorMat, false);
+                AddCustomMesh(root.transform, GetDeltaWingMesh(), new Vector3( 1.2f, 0.1f, -0.2f), new Vector3(2.8f, 2.2f, 2.6f), Vector3.zero, plateMat, false);
+                AddCustomMesh(root.transform, GetDeltaWingMesh(), new Vector3(-1.2f, 0.1f, -0.2f), new Vector3(-2.8f, 2.2f, 2.6f), Vector3.zero, plateMat, false);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, 0.5f, 2.8f), new Vector3(1.8f, 0.6f, 0.6f), Vector3.zero, glowMat);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, new Vector3(0f, -0.8f, 0.3f), Vector3.one * 1.65f, Vector3.zero, glowMat);
 
-                var gyro = new GameObject("BossReactorGyro");
-                gyro.transform.SetParent(root.transform, false);
-                gyro.transform.localPosition = new Vector3(0f, 0f, 0f);
+                var gyro = new GameObject("BossReactorGyro"); gyro.transform.SetParent(root.transform, false);
                 for (int i = 0; i < 4; i++)
                 {
                     float a = (i / 4f) * Mathf.PI * 2f;
-                    AddDecoPart(gyro.transform, PrimitiveType.Cube,
-                        new Vector3(Mathf.Cos(a) * 4.2f, 0.2f, Mathf.Sin(a) * 4.2f),
-                        new Vector3(0.55f, 1.15f, 1.85f),
-                        new Vector3(0f, -a * Mathf.Rad2Deg, 0f),
-                        glowMat);
+                    AddCustomMesh(gyro.transform, GetFacetedCrystalMesh(), new Vector3(Mathf.Cos(a) * 4.4f, 0.2f, Mathf.Sin(a) * 4.4f), new Vector3(0.85f, 1.35f, 0.85f), Vector3.zero, glowMat, false);
                 }
                 animPartA = gyro.transform;
             }
-
             return root;
         }
 
         // ==================== HELPERS ====================
+
+        private static GameObject AddCustomMesh(Transform parent, Mesh mesh, Vector3 pos, Vector3 scale, Vector3 euler, Material mat, bool collider)
+        {
+            var go = new GameObject(mesh.name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            go.transform.localRotation = Quaternion.Euler(euler);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            if (collider) { var mc = go.AddComponent<MeshCollider>(); mc.sharedMesh = mesh; mc.convex = true; }
+            return go;
+        }
 
         private static void AddFlatTri(List<Vector3> verts, List<Vector2> uvs, List<int> tris, Vector3 a, Vector3 b, Vector3 c)
         {

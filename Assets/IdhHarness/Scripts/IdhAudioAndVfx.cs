@@ -51,9 +51,12 @@ namespace IdhHarness
         private AudioClip _clipLand;
         private AudioClip _clipUpgrade;
 
-        // Synthesized high-craft tactical clips
+        // Real-world recorded CC0/NASA foley + synthesized tactical clips
         private AudioClip _clipFootstepA;
         private AudioClip _clipFootstepB;
+        private AudioClip _clipFootstepC;
+        private AudioClip _clipRifleRealSingle;
+        private AudioClip _clipRifleRealRapid;
         private AudioClip _clipDashWhoosh;
         private AudioClip _clipBigExplosion;
         private AudioClip _clipGrenadeThrow;
@@ -67,12 +70,12 @@ namespace IdhHarness
         private AudioClip _clipBossSiren;
         private AudioClip _clipJetpackLoop;
         private AudioClip _clipAmbientWindLoop;
+        private int _footstepIdx;
 
         private Material _softGlowMat;
         private Material _smokeMat;
         private readonly List<ExpandingRing> _rings = new List<ExpandingRing>();
         private readonly List<FlashLight> _flashes = new List<FlashLight>();
-        private bool _footstepToggle;
 
         private void Awake()
         {
@@ -96,19 +99,22 @@ namespace IdhHarness
             _jetpackSource.spatialBlend = 0f;
             _jetpackSource.volume = 0f;
 
-            // Load Kenney clips where helpful + synthesize bespoke tactical audio
+            // Load real-world recorded CC0 / NASA Perseverance foley first, with procedural fallback!
             _clipBlaster = LoadOrSynth("Kenney/Sounds/blaster", 680f, 190f, 0.14f, 0.28f);
             _clipRepeater = LoadOrSynth("Kenney/Sounds/blaster_repeater", 920f, 340f, 0.09f, 0.24f);
+            _clipRifleRealSingle = Resources.Load<AudioClip>("RealSfx/rifle_shot_single");
+            _clipRifleRealRapid = Resources.Load<AudioClip>("RealSfx/rifle_shot_rapid");
             _clipEnemyHurt = LoadOrSynth("Kenney/Sounds/enemy_hurt", 320f, 160f, 0.08f, 0.24f);
             _clipEnemyDestroy = LoadOrSynth("Kenney/Sounds/enemy_destroy", 240f, 55f, 0.30f, 0.35f);
             _clipJump = LoadOrSynth("Kenney/Sounds/jump_a", 240f, 540f, 0.14f, 0.20f);
             _clipLand = LoadOrSynth("Kenney/Sounds/land", 140f, 70f, 0.09f, 0.20f);
             _clipUpgrade = LoadOrSynth("Kenney/Sounds/weapon_change", 440f, 880f, 0.22f, 0.25f);
 
-            _clipFootstepA = SynthFootstep(110f, 1.0f);
-            _clipFootstepB = SynthFootstep(126f, 0.92f);
+            _clipFootstepA = Resources.Load<AudioClip>("RealSfx/step_gravel_1") ?? SynthFootstep(110f, 1.0f);
+            _clipFootstepB = Resources.Load<AudioClip>("RealSfx/step_gravel_2") ?? SynthFootstep(126f, 0.92f);
+            _clipFootstepC = Resources.Load<AudioClip>("RealSfx/step_gravel_3") ?? SynthFootstep(118f, 0.96f);
             _clipDashWhoosh = SynthDashWhoosh();
-            _clipBigExplosion = SynthLayeredExplosion();
+            _clipBigExplosion = Resources.Load<AudioClip>("RealSfx/explosion_boom") ?? SynthLayeredExplosion();
             _clipGrenadeThrow = SynthSweep(360f, 180f, 0.14f, 0.22f);
             _clipGrenadeBounce = SynthSweep(920f, 640f, 0.06f, 0.20f);
             _clipWaveStartMusic = SynthSciFiFanfare(new[] { 146.83f, 220.00f, 293.66f, 369.99f }, 1.65f, false);
@@ -118,8 +124,8 @@ namespace IdhHarness
             _clipEnemyHeavyCannon = SynthEnemyHeavyCannon();
             _clipEnemyMechChirp = SynthMechChirp();
             _clipBossSiren = SynthBossDiveSiren();
-            _clipJetpackLoop = SynthNoiseLoop(2.0f, 0.45f, true);
-            _clipAmbientWindLoop = SynthNoiseLoop(4.0f, 0.22f, false);
+            _clipJetpackLoop = Resources.Load<AudioClip>("RealSfx/jetpack_thrust_loop") ?? SynthNoiseLoop(2.0f, 0.45f, true);
+            _clipAmbientWindLoop = Resources.Load<AudioClip>("RealSfx/mars_wind_loop") ?? SynthNoiseLoop(4.0f, 0.22f, false);
 
             _ambientSource.clip = _clipAmbientWindLoop;
             _ambientSource.Play();
@@ -205,15 +211,31 @@ namespace IdhHarness
 
         public void PlayFootstep(bool sprinting)
         {
-            _footstepToggle = !_footstepToggle;
-            var clip = _footstepToggle ? _clipFootstepA : _clipFootstepB;
-            if (clip != null) _sfx.PlayOneShot(clip, sprinting ? 0.42f : 0.28f);
+            _footstepIdx = (_footstepIdx + 1) % 3;
+            var clip = _footstepIdx == 0 ? _clipFootstepA : (_footstepIdx == 1 ? _clipFootstepB : _clipFootstepC);
+            if (clip != null)
+            {
+                _sfx.pitch = UnityEngine.Random.Range(0.93f, 1.07f);
+                _sfx.PlayOneShot(clip, sprinting ? 0.56f : 0.36f);
+                _sfx.pitch = 1f;
+            }
         }
 
         public void PlayBlaster(bool rapid)
         {
-            var clip = rapid ? _clipRepeater : _clipBlaster;
-            if (clip != null) _sfx.PlayOneShot(clip, rapid ? 0.48f : 0.62f);
+            // Realistic layered ballistic crack + crisp sci-fi plasma pulse!
+            _sfx.pitch = UnityEngine.Random.Range(0.96f, 1.04f);
+            var realClip = rapid ? _clipRifleRealRapid : _clipRifleRealSingle;
+            if (realClip != null) _sfx.PlayOneShot(realClip, rapid ? 0.46f : 0.58f);
+            var synthClip = rapid ? _clipRepeater : _clipBlaster;
+            if (synthClip != null) _sfx.PlayOneShot(synthClip, rapid ? 0.24f : 0.30f);
+            _sfx.pitch = 1f;
+        }
+
+        public void PlayTurretFireAt(Vector3 pos)
+        {
+            var clip = _clipRifleRealRapid ?? _clipRepeater;
+            if (clip != null) AudioSource.PlayClipAtPoint(clip, pos, 0.34f);
         }
 
         public void PlayEnemyHurt() { if (_clipEnemyHurt != null) _sfx.PlayOneShot(_clipEnemyHurt, 0.58f); }
@@ -367,7 +389,9 @@ namespace IdhHarness
             go.transform.position = pos;
 
             var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var main = ps.main;
+            main.playOnAwake = false;
             main.duration = 0.15f;
             main.loop = false;
             main.startLifetime = new ParticleSystem.MinMaxCurve(lifeMin, lifeMax);
