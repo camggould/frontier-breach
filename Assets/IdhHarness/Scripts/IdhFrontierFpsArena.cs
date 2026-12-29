@@ -3624,7 +3624,7 @@ namespace IdhHarness
                     if (unit.Kind == EnemyKind.GroundBossColossus)
                     {
                         SpawnEnemyUnit(EnemyKind.GroundScout, unit.transform.position, SwarmPersonality.BlinkyPursuer);
-                        SpawnEnemyUnit(EnemyKind.GroundRobot, unit.transform.position, SwarmPersonality.ClydePatroller);
+                        SpawnEnemyUnit(EnemyKind.GroundRobot, unit.transform.position, SwarmPersonality.ClydeSkirmisher);
                         PushFeed("☠ GOLIATH PHASE 3: CLUSTER MORTAR SIEGE + FINAL GUARD!");
                     }
                     else
