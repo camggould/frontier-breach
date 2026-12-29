@@ -78,6 +78,14 @@ flowchart LR
 - [**Decisional (Core Rust MCP Decision Harness)**](https://github.com/camggould/decisional)
 - [**Decisional Game Integration Guide**](https://github.com/camggould/decisional/blob/main/docs/GAME_INTEGRATION.md)
 
+## Asset Credits (CC0 / Public Domain)
+
+- **Boss Battle Drum Loop**: *142 BPM Industrial Drum Loop #18342 (WAV)* by **looplicator** — https://freesound.org/s/887755/ — License: Creative Commons 0 (CC0)
+- **Sci-Fi Energy Rifle 3D Model**: *Energy Rifle* (OpenGameArt, cleaned & fitted with a see-through reflex optic in Blender) — License: CC0
+- **Laser Weapon SFX**: *Laser Fire* (OpenGameArt) & Kenney Sci-Fi / Blaster SFX — License: CC0
+- **4K Space Skybox & Planets**: NASA SVS Deep Star Map, NASA Hubble OPAL Jupiter, and NASA LRO Moon — Public Domain
+- **PBR Canyon Textures & Boulders**: Poly Haven — License: CC0
+
 ## License
 
-MIT — see [LICENSE](LICENSE). Bundled Poly Haven HDRI/PBR textures and Kenney sound effects are CC0 Public Domain.
+MIT — see [LICENSE](LICENSE). All bundled third-party textures, 3D models, and audio assets are CC0 / Public Domain.
