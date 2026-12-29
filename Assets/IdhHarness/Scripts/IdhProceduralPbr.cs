@@ -387,78 +387,30 @@ namespace IdhHarness
 
         private static Material CreateMegaPlanetVistaMaterial()
         {
-            // High-Detail 1024x512 swirling atmospheric storm planet with baked crescent day/night terminator
-            // + glowing cyan atmospheric limb scattering so it looks truly epic looming over the horizon!
-            const int w = 1024, h = 512;
-            Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, true);
-            Color[] pixels = new Color[w * h];
-            Vector3 sunDir = new Vector3(-0.62f, 0.42f, -0.66f).normalized;
-
-            for (int y = 0; y < h; y++)
-            {
-                float v = y / (float)(h - 1);
-                float phi = v * Mathf.PI;
-                for (int x = 0; x < w; x++)
-                {
-                    float u = x / (float)w;
-                    float theta = u * Mathf.PI * 2f;
-                    Vector3 n = new Vector3(Mathf.Sin(phi) * Mathf.Cos(theta), Mathf.Cos(phi), Mathf.Sin(phi) * Mathf.Sin(theta));
-
-                    float turb = (Mathf.PerlinNoise(u * 10f + 2f, v * 20f + 5f) - 0.5f) * 0.18f
-                               + (Mathf.PerlinNoise(u * 28f + 13f, v * 52f + 19f) - 0.5f) * 0.06f;
-                    float bandA = 0.5f + 0.5f * Mathf.Sin((v + turb) * 38f);
-                    float bandB = 0.5f + 0.5f * Mathf.Cos((v * 1.9f - turb * 1.4f) * 68f);
-                    float storm = Mathf.PerlinNoise(u * 16f + 7f, v * 16f + 3f);
-
-                    Color col = Color.Lerp(new Color(0.14f, 0.17f, 0.28f), new Color(0.68f, 0.46f, 0.34f), bandA);
-                    col = Color.Lerp(col, new Color(0.46f, 0.54f, 0.72f), bandB * 0.35f);
-                    col = Color.Lerp(col, new Color(0.88f, 0.74f, 0.58f), Mathf.SmoothStep(0.65f, 0.88f, storm) * 0.45f);
-
-                    // Dramatic solar crescent terminator + atmospheric blue rim scatter
-                    float ndotl = Vector3.Dot(n, sunDir);
-                    float dayLit = Mathf.SmoothStep(-0.18f, 0.42f, ndotl);
-                    float terminatorGlow = Mathf.Exp(-Mathf.Abs(ndotl) * 10f) * 0.22f;
-                    Color lit = col * (0.04f + 0.96f * dayLit) + new Color(0.28f, 0.56f, 0.92f) * terminatorGlow;
-                    pixels[y * w + x] = new Color(lit.r, lit.g, lit.b, 1f);
-                }
-            }
-            tex.SetPixels(pixels);
-            tex.Apply();
-
-            // Unlit shader ignores heavy ground fog so the distant megastructure planet stays crisp & majestic!
-            Shader unlit = Shader.Find("Unlit/Texture") ?? Shader.Find("Standard");
-            Material mat = new Material(unlit);
-            mat.SetTexture("_MainTex", tex);
+            // Real 4K NASA Hubble OPAL Jupiter Map (`4096x2048`) using Fog-Off crescent/atmospheric rim shader!
+            // Immune to canyon distance fog so it NEVER turns gray at 840m!
+            Texture2D tex = Resources.Load<Texture2D>("PBR/planet_gasgiant_4k");
+            Shader sh = Shader.Find("IdhHarness/SkyPlanetNoFog") ?? Shader.Find("Standard");
+            Material mat = new Material(sh);
+            if (tex != null) mat.SetTexture("_MainTex", tex);
+            if (mat.HasProperty("_Tint")) mat.SetColor("_Tint", new Color(1.00f, 0.96f, 0.92f, 1f));
+            if (mat.HasProperty("_RimColor")) mat.SetColor("_RimColor", new Color(0.34f, 0.68f, 1.00f, 1f));
+            if (mat.HasProperty("_RimIntensity")) mat.SetFloat("_RimIntensity", 0.65f);
+            if (mat.HasProperty("_SunDir")) mat.SetVector("_SunDir", new Vector4(-0.62f, 0.45f, -0.64f, 0f));
             return mat;
         }
 
         private static Material CreateCrescentMoonMaterial()
         {
-            const int w = 512, h = 256;
-            Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, true);
-            Color[] pixels = new Color[w * h];
-            Vector3 sunDir = new Vector3(-0.62f, 0.42f, -0.66f).normalized;
-            for (int y = 0; y < h; y++)
-            {
-                float v = y / (float)(h - 1);
-                float phi = v * Mathf.PI;
-                for (int x = 0; x < w; x++)
-                {
-                    float u = x / (float)w;
-                    float theta = u * Mathf.PI * 2f;
-                    Vector3 n = new Vector3(Mathf.Sin(phi) * Mathf.Cos(theta), Mathf.Cos(phi), Mathf.Sin(phi) * Mathf.Sin(theta));
-                    float maria = Mathf.PerlinNoise(u * 7f + 3f, v * 7f + 1f);
-                    float craters = Mathf.PerlinNoise(u * 26f + 9f, v * 26f + 4f);
-                    Color baseCol = Color.Lerp(new Color(0.22f, 0.26f, 0.34f), new Color(0.70f, 0.75f, 0.84f), maria * 0.65f + craters * 0.35f);
-                    float lit = 0.05f + 0.95f * Mathf.SmoothStep(-0.12f, 0.38f, Vector3.Dot(n, sunDir));
-                    pixels[y * w + x] = new Color(baseCol.r * lit, baseCol.g * lit, baseCol.b * lit, 1f);
-                }
-            }
-            tex.SetPixels(pixels);
-            tex.Apply();
-            Shader unlit = Shader.Find("Unlit/Texture") ?? Shader.Find("Standard");
-            Material mat = new Material(unlit);
-            mat.SetTexture("_MainTex", tex);
+            // Real 4K NASA LRO CGI Moon Map (`4096x2048`) with Fog-Off crisp cratered crescent shading!
+            Texture2D tex = Resources.Load<Texture2D>("PBR/moon_surface_4k");
+            Shader sh = Shader.Find("IdhHarness/SkyPlanetNoFog") ?? Shader.Find("Standard");
+            Material mat = new Material(sh);
+            if (tex != null) mat.SetTexture("_MainTex", tex);
+            if (mat.HasProperty("_Tint")) mat.SetColor("_Tint", new Color(0.92f, 0.94f, 0.98f, 1f));
+            if (mat.HasProperty("_RimColor")) mat.SetColor("_RimColor", new Color(0.56f, 0.72f, 0.96f, 1f));
+            if (mat.HasProperty("_RimIntensity")) mat.SetFloat("_RimIntensity", 0.30f);
+            if (mat.HasProperty("_SunDir")) mat.SetVector("_SunDir", new Vector4(-0.62f, 0.45f, -0.64f, 0f));
             return mat;
         }
 
@@ -473,13 +425,13 @@ namespace IdhHarness
                 float edgeFade = Mathf.Sin(r * Mathf.PI);
                 float cassini = (r > 0.56f && r < 0.64f) ? 0.04f : 1.0f;
                 float ringlets = 0.50f + 0.50f * Mathf.Sin(r * 85f) * Mathf.Cos(r * 21f);
-                float alpha = Mathf.Clamp01(edgeFade * cassini * ringlets * 0.44f);
-                Color c = Color.Lerp(new Color(0.36f, 0.44f, 0.60f, alpha), new Color(0.76f, 0.64f, 0.54f, alpha), ringlets);
+                float alpha = Mathf.Clamp01(edgeFade * cassini * ringlets * 0.62f);
+                Color c = Color.Lerp(new Color(0.62f, 0.58f, 0.66f, alpha), new Color(0.96f, 0.86f, 0.74f, alpha), ringlets);
                 for (int y = 0; y < 4; y++) tex.SetPixel(x, y, c);
             }
             tex.Apply();
-            Shader unlitAlpha = Shader.Find("Unlit/Transparent") ?? Shader.Find("Standard");
-            Material mat = new Material(unlitAlpha);
+            Shader sh = Shader.Find("IdhHarness/SkyRingNoFog") ?? Shader.Find("Standard");
+            Material mat = new Material(sh);
             mat.SetTexture("_MainTex", tex);
             return mat;
         }

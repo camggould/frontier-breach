@@ -55,7 +55,7 @@ namespace IdhHarness
                 if (importer.anisoLevel != 16) { importer.anisoLevel = 16; dirty = true; }
                 if (!importer.mipmapEnabled) { importer.mipmapEnabled = true; dirty = true; }
             }
-            else if (path.Contains("frontier_skybox") || path.Contains("space_skybox"))
+            else if (path.Contains("frontier_skybox") || path.Contains("space_skybox") || path.Contains("planet_gasgiant_4k") || path.Contains("moon_surface_4k"))
             {
                 if (importer.textureType != TextureImporterType.Default) { importer.textureType = TextureImporterType.Default; dirty = true; }
                 if (importer.textureShape != TextureImporterShape.Texture2D) { importer.textureShape = TextureImporterShape.Texture2D; dirty = true; }

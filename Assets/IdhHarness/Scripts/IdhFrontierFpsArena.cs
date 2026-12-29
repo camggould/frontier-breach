@@ -193,6 +193,20 @@ namespace IdhHarness
             public bool IsCrit;
         }
 
+        private class ArchDebrisGate
+        {
+            public int ArchIndex; // 0=North, 1=West, 2=South, 3=East
+            public string Name;
+            public string LeadsTo;
+            public Vector3 Center;
+            public int Cost;
+            public bool Unlocked;
+            public float OpenProgress;
+            public Color Accent;
+            public Collider Blocker;
+            public IdhHighFidelityMeshes.FloatingBoulderNode[] Nodes;
+        }
+
         private class SafeHouseZone
         {
             public string Name;
@@ -302,6 +316,8 @@ namespace IdhHarness
         private readonly List<SafeHouseZone> _safeHouses = new List<SafeHouseZone>();
         private readonly List<IdhPerkPedestal> _pedestals = new List<IdhPerkPedestal>();
         private readonly List<IdhWingGate> _wingGates = new List<IdhWingGate>();
+        private readonly List<ArchDebrisGate> _archGates = new List<ArchDebrisGate>();
+        private readonly bool[] _archUnlocked = new bool[4];
         private readonly Dictionary<string, ActiveEncounter> _activeEncounters = new Dictionary<string, ActiveEncounter>();
         private readonly List<GameSpawnEntityParams> _radarQueue = new List<GameSpawnEntityParams>();
         private readonly List<IdhEnemyUnit> _enemies = new List<IdhEnemyUnit>();
@@ -328,6 +344,7 @@ namespace IdhHarness
         private IdhEnemyUnit _aimedEnemy;
         private IdhPerkPedestal _nearbyPedestal;
         private IdhWingGate _nearbyGate;
+        private ArchDebrisGate _nearbyArchGate;
         private TurretHardpoint _nearbyHardpoint;
         private SafeHouseZone _currentSafeHouse;
         private string _hudFeed = "RMB ADS · [G] Grenade · [F] Grapple · [Q] Dash I-Frames · [E] Turrets & Perks · [I] Inbox";
@@ -487,6 +504,7 @@ namespace IdhHarness
             UpdateEnemiesAndProjectiles();
             UpdateEncountersAndTracers();
             UpdateComboAndRegen();
+            _fx.UpdateInteractiveGroundFog(_playerRoot.position, _velocity, Time.deltaTime);
 
             if (Input.GetKeyDown(KeyCode.Tab))
                 BlinkWarpToHighestPrioritySector();
@@ -631,12 +649,62 @@ namespace IdhHarness
                 if (d < bestGateDist) { bestGateDist = d; _nearbyGate = gate; }
             }
 
+            // Animate & detect the 4 Hub Levitating Boulder Rubble Gates!
+            _nearbyArchGate = null;
+            float bestArchDist = 11.5f;
+            for (int a = 0; a < _archGates.Count; a++)
+            {
+                var ag = _archGates[a];
+                if (ag.Nodes != null)
+                {
+                    float target = ag.Unlocked ? 1f : 0f;
+                    if (!Mathf.Approximately(ag.OpenProgress, target))
+                        ag.OpenProgress = Mathf.MoveTowards(ag.OpenProgress, target, 0.72f * Time.deltaTime);
+                    float ease = ag.OpenProgress * ag.OpenProgress * (3f - 2f * ag.OpenProgress);
+                    for (int n = 0; n < ag.Nodes.Length; n++)
+                    {
+                        var node = ag.Nodes[n];
+                        if (node.Transform == null) continue;
+                        Vector3 pos = Vector3.Lerp(node.CollapsedLocalPos, node.FloatingLocalPos, ease);
+                        Quaternion rot = Quaternion.Slerp(node.CollapsedLocalRot, node.FloatingLocalRot, ease);
+                        // Gentle zero-G telekinetic hover bob & slow drift once levitating!
+                        if (ease > 0.05f)
+                        {
+                            float bob = Mathf.Sin(t * 1.45f + node.BobPhase) * 0.42f * ease;
+                            pos.y += bob;
+                            rot *= Quaternion.Euler(Mathf.Sin(t * 0.7f + node.BobPhase) * 6f * ease, (t * 8f * ease) % 360f, 0f);
+                        }
+                        node.Transform.localPosition = pos;
+                        node.Transform.localRotation = rot;
+                    }
+                }
+                if (!ag.Unlocked)
+                {
+                    float d = Vector3.Distance(p, ag.Center);
+                    if (d < bestArchDist) { bestArchDist = d; _nearbyArchGate = ag; }
+                }
+            }
+
             if (Input.GetKeyDown(KeyCode.E) && _aimedTarget == null)
             {
-                if (_nearbyGate != null) TryUnlockWingGate(_nearbyGate);
+                if (_nearbyArchGate != null) TryClearArchDebrisGate(_nearbyArchGate);
+                else if (_nearbyGate != null) TryUnlockWingGate(_nearbyGate);
                 else if (_nearbyHardpoint != null) TryBuildOrUpgradeTurret(_nearbyHardpoint);
                 else if (_nearbyPedestal != null) TryClaimPerkPedestal(_nearbyPedestal);
             }
+        }
+
+        private void TryClearArchDebrisGate(ArchDebrisGate ag)
+        {
+            if (!SpendShards(ag.Cost)) { PushFeed("Need " + ag.Cost + " Shards to clear " + ag.Name); return; }
+            ag.Unlocked = true;
+            _archUnlocked[ag.ArchIndex] = true;
+            if (ag.Blocker != null) ag.Blocker.enabled = false;
+            _fx.PlayDoorSlideOpenAt(ag.Center);
+            _fx.PlayPowerup();
+            _fx.SpawnShockwave(ag.Center + Vector3.up * 1.5f, ag.Accent, 18f);
+            _fx.ImpulseGroundFogBlast(ag.Center, 22f, 14f);
+            PushFeed("★ " + ag.Name + " CLEARED — Boulders Levitating · Path to " + ag.LeadsTo + " Open!");
         }
 
         private bool SpendShards(int cost)
@@ -1791,6 +1859,14 @@ namespace IdhHarness
                 ped.Claimed = false;
                 if (ped.HoloVisual != null) ped.HoloVisual.SetActive(true);
             }
+            // Re-collapse all 4 Hub Boulder Rubble Gates for a fresh Wave 1 run!
+            for (int a = 0; a < _archGates.Count; a++)
+            {
+                _archGates[a].Unlocked = false;
+                _archGates[a].OpenProgress = 0f;
+                _archUnlocked[a] = false;
+                if (_archGates[a].Blocker != null) _archGates[a].Blocker.enabled = true;
+            }
             // Re-lock & slide shut outer blast doors for the fresh Wave 1 run!
             Material lockMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(1.0f, 0.36f, 0.14f));
             for (int i = 0; i < _wingGates.Count; i++)
@@ -2110,11 +2186,12 @@ namespace IdhHarness
                     (c % 2 == 0) ? new Color(0.18f, 0.96f, 0.76f) : new Color(1.0f, 0.64f, 0.18f), 400 + c);
             }
 
-            // 4 Grounded Natural Rock Archways framing the 4 Hub Canyon Exits (N, W, S, E)!
-            IdhHighFidelityMeshes.CreateNaturalRockArchway(new Vector3(-2f, 0f, 32f),   0f, _caveRockMat, new Color(0.16f, 0.94f, 1.00f)); // North -> Zig-Zag -> Grotto
-            IdhHighFidelityMeshes.CreateNaturalRockArchway(new Vector3(-32f, 0f, 4f),  90f, _caveRockMat, new Color(0.98f, 0.48f, 0.16f)); // West  -> Fork -> Armory / Star
-            IdhHighFidelityMeshes.CreateNaturalRockArchway(new Vector3( 4f, 0f, -32f),  0f, _caveRockMat, new Color(0.22f, 0.96f, 0.58f)); // South -> Citadel / Hex Vault
-            IdhHighFidelityMeshes.CreateNaturalRockArchway(new Vector3(32f, 0f,  2f),  90f, _caveRockMat, new Color(0.20f, 0.80f, 1.00f)); // East  -> Outpost -> Horizon Spire
+            // 4 Interactive Levitating Boulder Rubble Gates sealing the 4 Hub Canyon Exits (COD Zombies progression!)
+            // Each starts collapsed on the ground blocking entry; spend Shards with [E] to levitate them into floating arches!
+            SpawnArchDebrisGate(0, "NORTH RUBBLE ARCH", "Crystal Grotto & Armory",    new Vector3(-2f, 0f, 32f),   0f, 100, new Color(0.16f, 0.94f, 1.00f));
+            SpawnArchDebrisGate(1, "WEST RUBBLE ARCH",  "West Fork, Armory & Star",   new Vector3(-32f, 0f, 4f),  90f, 125, new Color(0.98f, 0.48f, 0.16f));
+            SpawnArchDebrisGate(2, "SOUTH RUBBLE ARCH", "Aeon Citadel & Sanctum",     new Vector3( 4f, 0f, -32f),  0f, 150, new Color(0.22f, 0.96f, 0.58f));
+            SpawnArchDebrisGate(3, "EAST RUBBLE ARCH",  "Outpost & Horizon Spire",    new Vector3(32f, 0f,  2f),  90f, 125, new Color(0.20f, 0.80f, 1.00f));
 
             // 6 Strategic Auto-Sentry Turret Hardpoints defending Hub & key canyon junctions!
             SpawnTurretHardpoint("HUB NORTH",     new Vector3( 7.5f, 0f,  24f));
@@ -2179,6 +2256,73 @@ namespace IdhHarness
                     }
                 }
             }
+        }
+
+        private void SpawnArchDebrisGate(int archIdx, string name, string leadsTo, Vector3 center, float yRotDeg, int cost, Color accent)
+        {
+            IdhHighFidelityMeshes.CreateLevitatingArchDebrisGate(
+                center, yRotDeg, _caveRockMat, accent,
+                out var nodes, out Collider blocker);
+            _archGates.Add(new ArchDebrisGate
+            {
+                ArchIndex = archIdx,
+                Name = name,
+                LeadsTo = leadsTo,
+                Center = center,
+                Cost = cost,
+                Unlocked = false,
+                OpenProgress = 0f,
+                Accent = accent,
+                Blocker = blocker,
+                Nodes = nodes
+            });
+        }
+
+        private bool IsRoomUnlocked(int roomIdx)
+        {
+            switch (roomIdx)
+            {
+                case IdhCanyonMapLayout.RoomHub: return true;
+                case IdhCanyonMapLayout.RoomNwGrotto: return _archUnlocked[0] || _archUnlocked[1];
+                case IdhCanyonMapLayout.RoomNwArmory: return _archUnlocked[0] || _archUnlocked[1];
+                case IdhCanyonMapLayout.RoomSwStar: return _archUnlocked[1] || _archUnlocked[2];
+                case IdhCanyonMapLayout.RoomSouthCitadel: return _archUnlocked[1] || _archUnlocked[2];
+                case IdhCanyonMapLayout.RoomSeHexVault: return _archUnlocked[2] && _wingUnlocked[2];
+                case IdhCanyonMapLayout.RoomNeOutpost: return _archUnlocked[3];
+                case IdhCanyonMapLayout.RoomNeSpire: return _archUnlocked[3] && _wingUnlocked[3];
+                default: return true;
+            }
+        }
+
+        private bool IsPositionInUnlockedZone(Vector3 worldPos)
+        {
+            Vector2 p = new Vector2(worldPos.x, worldPos.z);
+            if (p.magnitude <= 33f) return true; // Inside Central Hub
+            int bestRoom = 0;
+            float bestSq = float.MaxValue;
+            for (int i = 0; i < IdhCanyonMapLayout.Rooms.Length; i++)
+            {
+                float sq = (IdhCanyonMapLayout.Rooms[i].Center - p).sqrMagnitude;
+                if (sq < bestSq) { bestSq = sq; bestRoom = i; }
+            }
+            return IsRoomUnlocked(bestRoom);
+        }
+
+        private bool HasHudLineOfSight(Vector3 targetPos)
+        {
+            if (_fpsCamera == null) return false;
+            Vector3 eye = _fpsCamera.transform.position;
+            Vector3 dir = targetPos - eye;
+            float dist = dir.magnitude;
+            if (dist < 1.5f) return true;
+            if (Physics.Raycast(eye, dir / dist, out RaycastHit hit, dist - 1.2f))
+            {
+                // Allow looking past dynamic enemies/crystals, but block cleanly on terrain, walls, rocks, closed doors!
+                if (hit.collider.GetComponentInParent<IdhEnemyUnit>() == null &&
+                    hit.collider.GetComponentInParent<IdhMoveTarget>() == null)
+                    return false;
+            }
+            return true;
         }
 
         private void SpawnTurretHardpoint(string name, Vector3 pos)
@@ -2502,9 +2646,13 @@ namespace IdhHarness
             Vector3 spawnPos = new Vector3(anchor.x + Mathf.Cos(unit.Phase) * unit.OrbitRadius, 0f, anchor.z + Mathf.Sin(unit.Phase) * unit.OrbitRadius);
             if (anchor == Vector3.zero)
             {
-                // Spawn cleanly inside one of the walkable rooms/junctions (never inside a mesa wall!)
-                var rm = IdhCanyonMapLayout.Rooms[UnityEngine.Random.Range(0, IdhCanyonMapLayout.Rooms.Length)];
-                Vector2 jitter = UnityEngine.Random.insideUnitCircle * Mathf.Max(4f, rm.Radius * 0.55f);
+                // Spawn ONLY in Central Hub + unlocked rooms (never trapped behind collapsed rubble gates or locked blast doors!)
+                var unlockedRooms = new List<int>();
+                for (int r = 0; r < IdhCanyonMapLayout.Rooms.Length; r++)
+                    if (IsRoomUnlocked(r)) unlockedRooms.Add(r);
+                int pickIdx = unlockedRooms[UnityEngine.Random.Range(0, unlockedRooms.Count)];
+                var rm = IdhCanyonMapLayout.Rooms[pickIdx];
+                Vector2 jitter = UnityEngine.Random.insideUnitCircle * Mathf.Max(6f, rm.Radius * 0.65f);
                 Vector2 p2 = IdhCanyonMapLayout.ClampToWalkableNetwork(rm.Center + jitter);
                 spawnPos = new Vector3(p2.x, 0f, p2.y);
             }
@@ -2714,7 +2862,15 @@ namespace IdhHarness
                     Vector2 pXZ = new Vector2(_playerRoot.position.x, _playerRoot.position.z);
                     Vector2 fXZ = new Vector2(_playerRoot.forward.x, _playerRoot.forward.z).normalized;
                     Vector2 reloc = IdhCanyonMapLayout.FindSmartRelocationSpot(pXZ, fXZ);
-                    Vector3 newP = EnforceSafeHouseRepulsion(new Vector3(reloc.x, 0f, reloc.y));
+                    Vector3 newP = new Vector3(reloc.x, 0f, reloc.y);
+                    // Never relocate an enemy behind a still-sealed rubble arch or locked vault door!
+                    if (!IsPositionInUnlockedZone(newP))
+                    {
+                        Vector2 behind = pXZ - fXZ * 22f + UnityEngine.Random.insideUnitCircle * 6f;
+                        Vector2 clamped = IdhCanyonMapLayout.ClampToWalkableNetwork(behind);
+                        newP = new Vector3(clamped.x, 0f, clamped.y);
+                    }
+                    newP = EnforceSafeHouseRepulsion(newP);
                     newP.y = u.IsGroundUnit()
                         ? IdhProceduralPbr.SampleTerrainHeight(newP.x, newP.z, _sectorPositions)
                         : u.HoverHeight;
@@ -3478,8 +3634,9 @@ namespace IdhHarness
                 foreach (var target in enc.Targets)
                 {
                     if (target == null) continue;
-                    Vector3 sp = _fpsCamera.WorldToScreenPoint(target.transform.position + Vector3.up * 2.2f);
-                    if (sp.z > 0f && sp.z < 52f)
+                    Vector3 tWorld = target.transform.position + Vector3.up * 2.2f;
+                    Vector3 sp = _fpsCamera.WorldToScreenPoint(tWorld);
+                    if (sp.z > 0f && sp.z < 46f && HasHudLineOfSight(tWorld))
                     {
                         bool focused = (_aimedTarget == target);
                         string sub = !string.IsNullOrEmpty(target.TradeoffSummary) ? target.TradeoffSummary : ("Cost " + target.Cost.ToString("0.#"));
@@ -3498,8 +3655,10 @@ namespace IdhHarness
             foreach (var ped in _pedestals)
             {
                 if (ped.Claimed && !ped.Repeatable) continue;
-                Vector3 sp = _fpsCamera.WorldToScreenPoint(ped.transform.position + Vector3.up * 3.0f);
-                if (sp.z > 0f && sp.z < 26f)
+                if (!IsPositionInUnlockedZone(ped.transform.position)) continue;
+                Vector3 tagWorld = ped.transform.position + Vector3.up * 2.4f;
+                Vector3 sp = _fpsCamera.WorldToScreenPoint(tagWorld);
+                if (sp.z > 0f && sp.z < 24f && HasHudLineOfSight(tagWorld))
                 {
                     bool near = (_nearbyPedestal == ped);
                     int shownCost = ped.Perk == PerkKind.WeaponOverclock ? WeaponOverclockCost() : ped.Cost;
@@ -3515,12 +3674,33 @@ namespace IdhHarness
                 }
             }
 
-            // Project clear wayfinding labels above key rooms & locked Sliding Armored Blast Doors!
+            // Show ONLY visible collapsed Hub Rubble Gates & unlocked-corridor Blast Doors (ZERO wall bleed-through!)
+            foreach (var ag in _archGates)
+            {
+                if (ag.Unlocked) continue;
+                Vector3 tagWorld = ag.Center + Vector3.up * 4.8f;
+                Vector3 sp = _fpsCamera.WorldToScreenPoint(tagWorld);
+                if (sp.z > 2f && sp.z < 36f && HasHudLineOfSight(tagWorld))
+                {
+                    _worldTagBuf.Add(new IdhGameHud.WorldTag
+                    {
+                        ScreenPos = new Vector2(sp.x, sp.y),
+                        Title = ag.Name + " · " + ag.Cost + " Shards",
+                        Subtitle = "[E] Levitate Rubble -> " + ag.LeadsTo,
+                        Accent = ag.Accent,
+                        Focused = (_nearbyArchGate == ag)
+                    });
+                }
+            }
             foreach (var gate in _wingGates)
             {
                 if (gate.Unlocked) continue;
-                Vector3 sp = _fpsCamera.WorldToScreenPoint(gate.transform.position + Vector3.up * 4.5f);
-                if (sp.z > 3f && sp.z < 65f)
+                // Only show inner blast door tooltip if its Hub branch is open AND it's in direct line-of-sight!
+                bool branchOpen = (gate.WingIndex == 2 && _archUnlocked[2]) || (gate.WingIndex == 3 && _archUnlocked[3]);
+                if (!branchOpen) continue;
+                Vector3 tagWorld = gate.transform.position + Vector3.up * 3.8f;
+                Vector3 sp = _fpsCamera.WorldToScreenPoint(tagWorld);
+                if (sp.z > 3f && sp.z < 42f && HasHudLineOfSight(tagWorld))
                 {
                     _worldTagBuf.Add(new IdhGameHud.WorldTag
                     {
@@ -3532,34 +3712,16 @@ namespace IdhHarness
                     });
                 }
             }
-            for (int r = 1; r < IdhCanyonMapLayout.Rooms.Length; r++)
-            {
-                var rm = IdhCanyonMapLayout.Rooms[r];
-                Vector3 sp = _fpsCamera.WorldToScreenPoint(new Vector3(rm.Center.x, rm.FloorY + 7.5f, rm.Center.y));
-                if (sp.z > 14f && sp.z < 75f)
-                {
-                    _worldTagBuf.Add(new IdhGameHud.WorldTag
-                    {
-                        ScreenPos = new Vector2(sp.x, sp.y),
-                        Title = rm.DisplayName,
-                        Subtitle = r == IdhCanyonMapLayout.RoomNwGrotto ? "Jetpack & Speed Perks"
-                            : (r == IdhCanyonMapLayout.RoomNwArmory ? "Weapon Perks, Overclock & Ammo"
-                            : (r == IdhCanyonMapLayout.RoomSouthCitadel ? "Shield Matrix, Drone, Med-Gel & Overclock"
-                            : (r == IdhCanyonMapLayout.RoomSeHexVault ? "Locked Sanctum Vault"
-                            : (r == IdhCanyonMapLayout.RoomNeSpire ? "Locked Apex Relic Overlook" : "Canyon Sector")))),
-                        Accent = rm.Accent,
-                        Focused = false
-                    });
-                }
-            }
 
             foreach (var hp in _turretHardpoints)
             {
+                if (!IsPositionInUnlockedZone(hp.Position)) continue;
                 // Project friendly cyan/gold armor bar above active Turrets!
                 if (hp.Level > 0 && !hp.IsWrecked && hp.MaxHp > 0 && (hp.Hp < hp.MaxHp || _nearbyHardpoint == hp))
                 {
-                    Vector3 barSp = _fpsCamera.WorldToScreenPoint(hp.Position + Vector3.up * 3.2f);
-                    if (barSp.z > 0f && barSp.z < 55f)
+                    Vector3 barWorld = hp.Position + Vector3.up * 3.2f;
+                    Vector3 barSp = _fpsCamera.WorldToScreenPoint(barWorld);
+                    if (barSp.z > 0f && barSp.z < 48f && HasHudLineOfSight(barWorld))
                     {
                         _enemyBarBuf.Add(new IdhGameHud.EnemyHealthBar
                         {
@@ -3572,8 +3734,9 @@ namespace IdhHarness
                     }
                 }
 
-                Vector3 sp = _fpsCamera.WorldToScreenPoint(hp.Position + Vector3.up * 2.6f);
-                if (sp.z > 0f && sp.z < 34f)
+                Vector3 hpWorld = hp.Position + Vector3.up * 2.4f;
+                Vector3 sp = _fpsCamera.WorldToScreenPoint(hpWorld);
+                if (sp.z > 0f && sp.z < 26f && HasHudLineOfSight(hpWorld))
                 {
                     bool near = (_nearbyHardpoint == hp);
                     string hpTitle;
@@ -3624,7 +3787,13 @@ namespace IdhHarness
             string promptTitle = null;
             string promptSub = null;
             Color promptAccent = new Color(0.16f, 0.90f, 1f);
-            if (_nearbyGate != null)
+            if (_nearbyArchGate != null)
+            {
+                promptTitle = "[E] CLEAR " + _nearbyArchGate.Name + " (" + _nearbyArchGate.Cost + " Shards)";
+                promptSub = "Levitate boulders into a floating arch · Opens path to " + _nearbyArchGate.LeadsTo;
+                promptAccent = _nearbyArchGate.Accent;
+            }
+            else if (_nearbyGate != null)
             {
                 promptTitle = "[E] OPEN BLAST DOOR — " + _nearbyGate.WingName + " (" + _nearbyGate.UnlockCost + " Shards)";
                 promptSub = "Heavy hydraulic security door · Unlocks room & exclusive upgrades";

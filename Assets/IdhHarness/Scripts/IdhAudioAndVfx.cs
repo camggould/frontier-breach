@@ -82,6 +82,9 @@ namespace IdhHarness
 
         private Material _softGlowMat;
         private Material _smokeMat;
+        private Material _hdFogCloudMat;
+        private ParticleSystem _interactiveFogPs;
+        private ParticleSystem.Particle[] _fogParticles;
         private readonly List<ExpandingRing> _rings = new List<ExpandingRing>();
         private readonly List<FlashLight> _flashes = new List<FlashLight>();
 
@@ -165,6 +168,10 @@ namespace IdhHarness
                 ?? Shader.Find("Sprites/Default");
             _smokeMat = new Material(alphaShader);
             _smokeMat.mainTexture = softDisc;
+
+            // High-Definition multi-octave wispy FBM cloud sprite for interactive ground fog!
+            _hdFogCloudMat = new Material(alphaShader);
+            _hdFogCloudMat.mainTexture = CreateHdCloudFogTexture(256);
         }
 
         private void Update()
@@ -362,8 +369,9 @@ namespace IdhHarness
                 radius * 0.35f, radius * 0.75f, -0.35f,
                 new Color(0.28f, 0.24f, 0.22f, 0.75f), new Color(0.14f, 0.13f, 0.14f, 0.42f), new Color(0.08f, 0.08f, 0.09f, 0f), false);
 
-            // 4. Crisp glowing shockwave ring
+            // 4. Crisp glowing shockwave ring + physics shockwave impulse into HD ground fog!
             SpawnShockwave(pos, coreColor, radius * 1.35f);
+            ImpulseGroundFogBlast(pos, radius * 2.4f, 11.5f);
 
             // 5. Dynamic PointLight blast flash illuminating nearby rocks/walls!
             SpawnFlashLight(pos + Vector3.up * 1.0f, coreColor, radius * 2.6f, 8.5f, 0.38f);
@@ -554,40 +562,141 @@ namespace IdhHarness
             ps.GetComponent<ParticleSystemRenderer>().sharedMaterial = _softGlowMat;
             ps.Play();
 
-            var mistGo = new GameObject("CanyonGroundMist");
+            // Interactive HD Swirling Physics-Reactive Ground Fog!
+            // Parts, curls, and shifts around you as you walk, sprint, dash, or detonate grenades through it!
+            var mistGo = new GameObject("HDInteractiveGroundFog");
             mistGo.transform.SetParent(playerRoot, false);
-            mistGo.transform.localPosition = new Vector3(0f, -0.55f, 6f);
-            var mps = mistGo.AddComponent<ParticleSystem>();
-            mps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            var mmain = mps.main;
+            mistGo.transform.localPosition = new Vector3(0f, -0.45f, 4f);
+            _interactiveFogPs = mistGo.AddComponent<ParticleSystem>();
+            _interactiveFogPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var mmain = _interactiveFogPs.main;
             mmain.playOnAwake = false;
             mmain.loop = true;
             mmain.duration = 8f;
-            mmain.startLifetime = new ParticleSystem.MinMaxCurve(6.5f, 10.5f);
-            mmain.startSpeed = new ParticleSystem.MinMaxCurve(0.8f, 1.8f);
-            mmain.startSize = new ParticleSystem.MinMaxCurve(10.0f, 18.0f);
-            mmain.startColor = new Color(0.62f, 0.66f, 0.76f, 0.14f);
-            mmain.maxParticles = 95;
+            mmain.startLifetime = new ParticleSystem.MinMaxCurve(6.0f, 10.0f);
+            mmain.startSpeed = new ParticleSystem.MinMaxCurve(0.25f, 0.75f);
+            mmain.startSize = new ParticleSystem.MinMaxCurve(6.5f, 12.5f);
+            mmain.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            mmain.startColor = new Color(0.68f, 0.76f, 0.88f, 0.24f);
+            mmain.maxParticles = 240;
             mmain.simulationSpace = ParticleSystemSimulationSpace.World;
-            var mem = mps.emission;
-            mem.rateOverTime = 14.0f;
-            var mshape = mps.shape;
+            var mem = _interactiveFogPs.emission;
+            mem.rateOverTime = 36.0f;
+            var mshape = _interactiveFogPs.shape;
             mshape.shapeType = ParticleSystemShapeType.Box;
-            mshape.scale = new Vector3(84f, 1.6f, 84f);
-            var mvel = mps.velocityOverLifetime;
-            mvel.enabled = true;
-            mvel.x = new ParticleSystem.MinMaxCurve(1.4f, 2.8f);
-            mvel.y = new ParticleSystem.MinMaxCurve(-0.04f, 0.08f);
-            mvel.z = new ParticleSystem.MinMaxCurve(0.4f, 1.2f);
-            var mcol = mps.colorOverLifetime;
+            mshape.scale = new Vector3(62f, 1.4f, 62f);
+            var mrot = _interactiveFogPs.rotationOverLifetime;
+            mrot.enabled = true;
+            mrot.z = new ParticleSystem.MinMaxCurve(-0.28f, 0.28f);
+            var mcol = _interactiveFogPs.colorOverLifetime;
             mcol.enabled = true;
             var mgrad = new Gradient();
             mgrad.SetKeys(
-                new[] { new GradientColorKey(new Color(0.60f, 0.64f, 0.76f), 0f), new GradientColorKey(new Color(0.52f, 0.56f, 0.68f), 1f) },
-                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.16f, 0.25f), new GradientAlphaKey(0.12f, 0.75f), new GradientAlphaKey(0f, 1f) });
+                new[] { new GradientColorKey(new Color(0.70f, 0.78f, 0.90f), 0f), new GradientColorKey(new Color(0.56f, 0.64f, 0.80f), 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.26f, 0.22f), new GradientAlphaKey(0.22f, 0.75f), new GradientAlphaKey(0f, 1f) });
             mcol.color = mgrad;
-            mps.GetComponent<ParticleSystemRenderer>().sharedMaterial = _smokeMat;
-            mps.Play();
+            var mrend = _interactiveFogPs.GetComponent<ParticleSystemRenderer>();
+            mrend.sharedMaterial = _hdFogCloudMat;
+            mrend.sortMode = ParticleSystemSortMode.Distance;
+            _fogParticles = new ParticleSystem.Particle[260];
+            _interactiveFogPs.Play();
+        }
+
+        /// <summary>
+        /// Real-time fluid-like physics displacement of the HD ground fog!
+        /// Walking, sprinting, or [Q] dashing pushes fog billows outward & swirls curling vortices in your wake.
+        /// </summary>
+        public void UpdateInteractiveGroundFog(Vector3 playerPos, Vector3 playerVel, float dt)
+        {
+            if (_interactiveFogPs == null || _fogParticles == null) return;
+            int count = _interactiveFogPs.GetParticles(_fogParticles);
+            if (count <= 0) return;
+
+            float speed = new Vector2(playerVel.x, playerVel.z).magnitude;
+            Vector3 moveDir = speed > 0.3f ? new Vector3(playerVel.x, 0f, playerVel.z).normalized : Vector3.zero;
+            float t = Time.time;
+
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 p = _fogParticles[i].position;
+                Vector3 v = _fogParticles[i].velocity;
+
+                // Subtle organic curl-noise canyon breeze drift
+                float windX = Mathf.Sin(p.z * 0.08f + t * 0.45f) * 0.9f + 0.65f;
+                float windZ = Mathf.Cos(p.x * 0.08f + t * 0.38f) * 0.9f;
+                v.x = Mathf.Lerp(v.x, windX, 1.4f * dt);
+                v.z = Mathf.Lerp(v.z, windZ, 1.4f * dt);
+                v.y = Mathf.Lerp(v.y, Mathf.Sin(t * 0.8f + i) * 0.12f, 2.0f * dt);
+
+                // Interactive physics wake around moving player!
+                Vector3 delta = p - playerPos;
+                delta.y *= 0.45f;
+                float distSq = delta.sqrMagnitude;
+                const float wakeRadius = 7.5f;
+                if (distSq < wakeRadius * wakeRadius && distSq > 0.01f)
+                {
+                    float dist = Mathf.Sqrt(distSq);
+                    float falloff = 1f - (dist / wakeRadius);
+                    Vector3 radial = new Vector3(delta.x, 0f, delta.z).normalized;
+                    // Radial parting force + tangential vortex curl as you run/dash through the mist!
+                    Vector3 tangent = new Vector3(-radial.z, 0f, radial.x) * (Vector3.Dot(radial, moveDir) >= 0f ? 1f : -1f);
+                    float pushStrength = (2.8f + speed * 0.95f) * falloff * falloff;
+                    v += (radial * pushStrength + tangent * (speed * 0.45f * falloff) + Vector3.up * (0.65f * falloff)) * dt * 6.0f;
+                    _fogParticles[i].angularVelocity = Mathf.Clamp(_fogParticles[i].angularVelocity + (speed * 4.5f * falloff) * dt, -65f, 65f);
+                }
+
+                _fogParticles[i].velocity = v;
+            }
+            _interactiveFogPs.SetParticles(_fogParticles, count);
+        }
+
+        public void ImpulseGroundFogBlast(Vector3 center, float radius, float strength)
+        {
+            if (_interactiveFogPs == null || _fogParticles == null) return;
+            int count = _interactiveFogPs.GetParticles(_fogParticles);
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 delta = _fogParticles[i].position - center;
+                float d = delta.magnitude;
+                if (d < radius && d > 0.05f)
+                {
+                    float f = 1f - (d / radius);
+                    _fogParticles[i].velocity += (delta / d) * (strength * f) + Vector3.up * (strength * 0.25f * f);
+                }
+            }
+            _interactiveFogPs.SetParticles(_fogParticles, count);
+        }
+
+        private static Texture2D CreateHdCloudFogTexture(int sz)
+        {
+            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, true);
+            Color[] px = new Color[sz * sz];
+            float half = sz * 0.5f;
+            for (int y = 0; y < sz; y++)
+            {
+                for (int x = 0; x < sz; x++)
+                {
+                    float dx = (x - half + 0.5f) / half;
+                    float dy = (y - half + 0.5f) / half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float mask = Mathf.Clamp01(1f - r);
+                    mask = mask * mask * (3f - 2f * mask);
+
+                    // 4-octave FBM wispy billowing cloud detail!
+                    float u = x / (float)sz;
+                    float v = y / (float)sz;
+                    float fbm = Mathf.PerlinNoise(u * 4.2f + 2.1f, v * 4.2f + 7.3f) * 0.50f
+                              + Mathf.PerlinNoise(u * 8.6f + 13.4f, v * 8.6f + 4.9f) * 0.28f
+                              + Mathf.PerlinNoise(u * 17.2f + 29.1f, v * 17.2f + 11.7f) * 0.14f
+                              + Mathf.PerlinNoise(u * 34.0f + 5.5f, v * 34.0f + 19.2f) * 0.08f;
+                    float cloud = Mathf.SmoothStep(0.26f, 0.82f, fbm) * mask;
+                    float shade = Mathf.Lerp(0.84f, 1.00f, fbm);
+                    px[y * sz + x] = new Color(shade, shade, shade, cloud);
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return tex;
         }
 
         private static AudioClip SynthTactileHitmarker()

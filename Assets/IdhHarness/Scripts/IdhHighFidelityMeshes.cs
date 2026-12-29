@@ -404,6 +404,95 @@ namespace IdhHarness
 
         // ==================== CANYON ARCHWAYS, ANCHORED PADS & PROPS ====================
 
+        public struct FloatingBoulderNode
+        {
+            public Transform Transform;
+            public Vector3 CollapsedLocalPos;
+            public Quaternion CollapsedLocalRot;
+            public Vector3 FloatingLocalPos;
+            public Quaternion FloatingLocalRot;
+            public float BobPhase;
+        }
+
+        /// <summary>
+        /// Interactive COD-Zombies-Style Boulder Debris Gate!
+        /// Starts as a dense collapsed pile of Poly Haven boulders blocking the corridor mouth;
+        /// once cleared with Shards, the boulders telekinetically LEVITATE into a hovering floating rock arch overhead!
+        /// </summary>
+        public static GameObject CreateLevitatingArchDebrisGate(
+            Vector3 center,
+            float yRotDeg,
+            Material cliffMat,
+            Color crystalTint,
+            out FloatingBoulderNode[] nodes,
+            out Collider blockingCollider)
+        {
+            var root = new GameObject("LevitatingArchDebrisGate");
+            root.transform.position = center;
+            root.transform.rotation = Quaternion.Euler(0f, yRotDeg, 0f);
+
+            // Solid invisible doorway blocker while collapsed (disabled cleanly as soon as player clears the rubble!)
+            var blocker = new GameObject("RubbleGateBlocker");
+            blocker.transform.SetParent(root.transform, false);
+            blocker.transform.localPosition = new Vector3(0f, 4.2f, 0f);
+            var box = blocker.AddComponent<BoxCollider>();
+            box.size = new Vector3(15.0f, 9.5f, 4.4f);
+            blockingCollider = box;
+
+            // 9 massive Poly Haven boulders: collapsed ground pile -> floating hovering arch ring overhead!
+            Vector3[] collapsedPos = {
+                new Vector3(-5.8f, 1.4f,  0.4f), new Vector3(-2.6f, 1.6f, -0.6f), new Vector3( 0.4f, 1.5f,  0.5f),
+                new Vector3( 3.2f, 1.7f, -0.4f), new Vector3( 6.0f, 1.4f,  0.3f), new Vector3(-3.8f, 3.8f,  0.2f),
+                new Vector3( 0.0f, 4.1f, -0.2f), new Vector3( 3.6f, 3.7f,  0.3f), new Vector3(-0.2f, 5.8f,  0.0f)
+            };
+            Vector3[] floatingPos = {
+                new Vector3(-9.6f,  3.2f,  0.2f), new Vector3(-8.4f,  7.4f, -0.4f), new Vector3(-5.6f, 10.6f,  0.3f),
+                new Vector3(-2.2f, 12.0f, -0.2f), new Vector3( 1.8f, 12.1f,  0.3f), new Vector3( 5.4f, 10.7f, -0.3f),
+                new Vector3( 8.3f,  7.5f,  0.4f), new Vector3( 9.6f,  3.3f, -0.2f), new Vector3( 0.0f, 13.4f,  0.0f)
+            };
+            Vector3[] scales = {
+                new Vector3(4.6f, 3.8f, 4.4f), new Vector3(4.4f, 4.0f, 4.2f), new Vector3(4.8f, 3.8f, 4.4f),
+                new Vector3(4.2f, 3.8f, 4.2f), new Vector3(4.6f, 3.8f, 4.4f), new Vector3(4.4f, 3.4f, 4.0f),
+                new Vector3(4.6f, 3.6f, 4.2f), new Vector3(4.2f, 3.4f, 4.0f), new Vector3(4.0f, 3.0f, 3.8f)
+            };
+
+            nodes = new FloatingBoulderNode[collapsedPos.Length];
+            for (int i = 0; i < collapsedPos.Length; i++)
+            {
+                var holder = new GameObject("GateBoulder_" + i);
+                holder.transform.SetParent(root.transform, false);
+                holder.transform.localPosition = collapsedPos[i];
+                Quaternion cRot = Quaternion.Euler((i * 23f) % 40f - 20f, i * 47f, (i * 19f) % 30f - 15f);
+                Quaternion fRot = Quaternion.Euler((i * 31f) % 50f - 25f, i * 67f + 40f, (i * 27f) % 40f - 20f);
+                holder.transform.localRotation = cRot;
+
+                SpawnArchBoulder(holder.transform, Vector3.zero, scales[i], 0f, i % 4, cliffMat, false);
+                nodes[i] = new FloatingBoulderNode
+                {
+                    Transform = holder.transform,
+                    CollapsedLocalPos = collapsedPos[i],
+                    CollapsedLocalRot = cRot,
+                    FloatingLocalPos = floatingPos[i],
+                    FloatingLocalRot = fRot,
+                    BobPhase = i * 0.85f
+                };
+            }
+
+            // Glowing anti-gravity runic crystals anchoring both sides of the gate
+            Material glowMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(crystalTint);
+            foreach (float sx in new[] { -7.8f, 7.8f })
+            {
+                var cry = new GameObject("ArchMarkerCrystal");
+                cry.transform.SetParent(root.transform, false);
+                cry.transform.localPosition = new Vector3(sx, 2.4f, 0f);
+                cry.transform.localScale = new Vector3(0.58f, 1.45f, 0.58f);
+                cry.transform.localRotation = Quaternion.Euler(0f, 0f, sx < 0 ? -16f : 16f);
+                cry.AddComponent<MeshFilter>().sharedMesh = GetFacetedCrystalMesh();
+                cry.AddComponent<MeshRenderer>().sharedMaterial = glowMat;
+            }
+            return root;
+        }
+
         /// <summary>
         /// Towering grounded Natural Canyon Rock Archway bridging the canyon ridge walls (zero floating rocks!).
         /// </summary>
