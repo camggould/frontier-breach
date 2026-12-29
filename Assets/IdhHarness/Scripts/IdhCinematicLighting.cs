@@ -61,8 +61,8 @@ namespace IdhHarness
 
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.30f, 0.32f, 0.42f);
-            RenderSettings.fogDensity = 0.0040f;
+            RenderSettings.fogColor = new Color(0.34f, 0.38f, 0.50f);
+            RenderSettings.fogDensity = 0.0068f;
 
             // 4. Camera HDR + Unity Post-Processing Stack v2 (ACES + SSAO + HDR Bloom + TAA)
             if (fpsCamera == null) return;

@@ -1074,8 +1074,7 @@ namespace IdhHarness
             }
 
             _nextWaveSpawnTime = Time.time + 0.45f;
-            if (hasBoss) _fx.PlayBossArrivalMusic();
-            else _fx.PlayWaveStartMusic();
+            _fx.PlayWaveStartMusic();
 
             PushFeed("WAVE " + waveNum + " — " + totalEnemies + " HOSTILES" + (hasBoss ? " · BOSSES INBOUND!" : ""));
         }
@@ -1083,6 +1082,15 @@ namespace IdhHarness
         private void UpdateFiniteWaveDirector()
         {
             float t = Time.time;
+
+            // Continuously drive Dynamic Intensity Music Director (Calm / Combat / Boss Battle)!
+            bool anyBossAlive = false;
+            for (int i = 0; i < _enemies.Count; i++)
+            {
+                var e = _enemies[i];
+                if (e != null && (e.IsBoss() || e.Kind == EnemyKind.MiniBossGunship)) { anyBossAlive = true; break; }
+            }
+            _fx.SetCombatMusicState(_enemies.Count > 0 || _waveSpawnQueue.Count > 0, anyBossAlive, _inWaveIntermission);
 
             if (_inWaveIntermission)
             {
@@ -1758,8 +1766,9 @@ namespace IdhHarness
             _lastDamageTime = Time.time;
             _damageFlashUntil = Time.time + 0.25f;
             _cameraShake = Mathf.Max(_cameraShake, 0.44f);
-            _fx.PlayPlayerHit();
 
+            float shieldBefore = _shieldHp;
+            float hullBefore = _hullHp;
             if (_shieldHp > 0f)
             {
                 float absorbed = Mathf.Min(_shieldHp, amount);
@@ -1771,6 +1780,8 @@ namespace IdhHarness
             {
                 _hullHp = Mathf.Max(0f, _hullHp - amount);
             }
+
+            _fx.PlayPlayerDamage(shieldBefore > 0f, shieldBefore > 0f && _shieldHp <= 0f, _hullHp < hullBefore);
 
             if (_hullHp <= 0f) TriggerPlayerDeath();
         }
@@ -2707,6 +2718,8 @@ namespace IdhHarness
 
             if (!unit.IsGroundUnit())
                 _fx.AttachDroneTurbineLoop(go, unit.IsBoss() || kind == EnemyKind.MiniBossGunship);
+            if (unit.IsBoss())
+                _fx.PlayBossArrivalMusic();
 
             foreach (var r in go.GetComponentsInChildren<Renderer>())
             {
@@ -2921,12 +2934,14 @@ namespace IdhHarness
                     u.LastProgressPos = newP;
                 }
 
-                // Periodic mechanical / vocal audio presence so enemies sound alive!
+                // Periodic boss siren & close spaceship flyby WHOOSHES!
                 if (t >= u.NextVocalTime)
                 {
-                    u.NextVocalTime = t + UnityEngine.Random.Range(u.IsBoss() ? 6.5f : 8.5f, 15.0f);
-                    if (Vector3.Distance(u.transform.position, _playerRoot.position) < 62f)
-                        _fx.PlayEnemyVocalAt(u.transform.position, u.IsBoss());
+                    u.NextVocalTime = t + UnityEngine.Random.Range(u.IsBoss() ? 7.5f : 5.5f, 13.0f);
+                    if (u.IsBoss() && distToPlayer < 75f)
+                        _fx.PlayEnemyVocalAt(u.transform.position, true);
+                    else if (!u.IsGroundUnit() && distToPlayer < 24f)
+                        _fx.PlaySpaceshipFlybyAt(u.transform.position);
                 }
 
                 if (u.Kind == EnemyKind.SectorBoss)
@@ -3156,10 +3171,16 @@ namespace IdhHarness
                 next.y = IdhProceduralPbr.SampleTerrainHeight(next.x, next.z, _sectorPositions);
                 boss.transform.position = next;
 
-                // Heavy stomping titan leg animation
-                float cycle = Mathf.Sin(t * 4.5f) * 14f;
-                if (boss.AnimPartA != null) boss.AnimPartA.localRotation = Quaternion.Euler(cycle, 0f, 0f);
-                if (boss.AnimPartB != null) boss.AnimPartB.localRotation = Quaternion.Euler(-cycle, 0f, 0f);
+                // Heavy stomping titan leg animation + seismic 3D footstep stomp SFX!
+                float prevCycle = Mathf.Sin((t - Time.deltaTime) * 4.5f);
+                float curCycle = Mathf.Sin(t * 4.5f);
+                if (boss.AnimPartA != null) boss.AnimPartA.localRotation = Quaternion.Euler(curCycle * 14f, 0f, 0f);
+                if (boss.AnimPartB != null) boss.AnimPartB.localRotation = Quaternion.Euler(-curCycle * 14f, 0f, 0f);
+                if ((prevCycle < 0f && curCycle >= 0f) || (prevCycle > 0f && curCycle <= 0f))
+                {
+                    _fx.PlayBossStompAt(boss.transform.position);
+                    if (dist < 26f) _cameraShake = Mathf.Max(_cameraShake, 0.14f * (1f - dist / 26f));
+                }
             }
 
             if (playerSafe || t < boss.NextFireTime) return;
@@ -3181,6 +3202,7 @@ namespace IdhHarness
             {
                 // Phase 2: Seismic Ground Shockwave Stomp + Twin Plasma Cannon Salvo!
                 boss.NextFireTime = t + 2.5f;
+                _fx.PlayBossStompAt(boss.transform.position);
                 _fx.PlayEnemyFireAt(boss.transform.position, true);
                 _fx.SpawnShockwave(boss.transform.position, new Color(1f, 0.45f, 0.12f), 22f);
                 if (dist < 20f)
@@ -3304,7 +3326,7 @@ namespace IdhHarness
                     _fx.SpawnShatterBurst(boss.transform.position, new Color(0.85f, 0.2f, 1f), 14);
                     boss.transform.position = blinkPos;
                     _fx.SpawnShockwave(blinkPos, new Color(1f, 0.15f, 0.45f), 16f);
-                    _fx.PlayBossPhase();
+                    _fx.PlayBossTeleportAt(blinkPos);
                 }
 
                 if (!playerSafe && t >= boss.NextFireTime)
@@ -3471,7 +3493,7 @@ namespace IdhHarness
                     unit.BossPhase = 2;
                     unit.BossMode = BossAttackMode.DivebombCarrier;
                     unit.InvulnerableUntil = Time.time + 1.8f;
-                    _fx.PlayBossPhase();
+                    _fx.PlayBossPhaseAt(unit.transform.position);
                     _fx.SpawnShockwave(unit.transform.position, new Color(1f, 0.65f, 0.14f), 28f);
                     if (unit.Kind == EnemyKind.GroundBossColossus)
                     {
@@ -3489,7 +3511,7 @@ namespace IdhHarness
                     unit.BossMode = BossAttackMode.SiegeTeleporter;
                     unit.InvulnerableUntil = Time.time + 1.5f;
                     unit.NextTeleportTime = Time.time + 1.5f;
-                    _fx.PlayBossPhase();
+                    _fx.PlayBossPhaseAt(unit.transform.position);
                     _fx.SpawnShockwave(unit.transform.position, new Color(1f, 0.12f, 0.32f), 32f);
                     PushFeed(unit.Kind == EnemyKind.GroundBossColossus
                         ? "☠ GOLIATH PHASE 3: CLUSTER MORTAR SIEGE!"
@@ -3508,11 +3530,14 @@ namespace IdhHarness
             _enemies.Remove(unit);
             Destroy(unit.gameObject);
             _runKills++;
-            _cameraShake = Mathf.Max(_cameraShake, unit.IsBoss() ? 0.80f : 0.35f);
+            _cameraShake = Mathf.Max(_cameraShake, unit.IsBoss() ? 0.88f : 0.35f);
+            _fx.PlayKillConfirm(unit.IsBoss());
 
             if (unit.IsBoss())
             {
-                _fx.SpawnRealExplosion(pos, new Color(1f, 0.32f, 0.14f), 14f, true);
+                _fx.SpawnRealExplosion(pos, new Color(1f, 0.32f, 0.14f), 16f, false);
+                _fx.PlayBossCataclysmAt(pos);
+                _fx.PlayBossDefeatedMusic();
                 _hullHp = MaxHull();
                 _shieldHp = MaxShield();
                 SpawnAmmoDrop(pos, 56);
