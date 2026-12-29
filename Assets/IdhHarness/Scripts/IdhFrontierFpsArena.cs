@@ -296,6 +296,8 @@ namespace IdhHarness
         private int _waveNumber = 1;
         private bool _inWaveIntermission;
         private float _intermissionEndsAt;
+        private bool _openingSequenceActive;
+        private float _openingSequenceEndsAt;
         private float _nextWaveSpawnTime;
         private readonly Queue<EnemyKind> _waveSpawnQueue = new Queue<EnemyKind>();
         private readonly Queue<float> _enemyFireTokens = new Queue<float>();
@@ -393,8 +395,31 @@ namespace IdhHarness
             IdhCinematicLighting.ApplyAaaLightingAndPostFx(_fpsCamera);
             _fx.AttachCanyonDustAtmosphere(_playerRoot);
             InitGrappleLineAndAnchor();
-            StartFiniteWave(1);
+            BeginOpeningArrivalSequence();
             LockCursor(true);
+        }
+
+        private void BeginOpeningArrivalSequence()
+        {
+            _waveNumber = 1;
+            _waveSpawnQueue.Clear();
+            _inWaveIntermission = false;
+            _openingSequenceActive = true;
+            _openingSequenceEndsAt = Time.time + 12.5f;
+
+            // Stand right on the Center Hub Pad gazing up at the colossal 4K ringed gas giant!
+            float hubY = IdhProceduralPbr.SampleTerrainHeight(0f, 0f, _sectorPositions);
+            if (_cc != null) _cc.enabled = false;
+            if (_playerRoot != null) _playerRoot.position = new Vector3(0f, hubY + 1.15f, 0f);
+            if (_cc != null) _cc.enabled = true;
+
+            _yaw = 17.2f;    // Dead-center on SkyMegaPlanetVista (260, 205, 840)
+            _pitch = -14.5f; // Tilted smoothly upward at the ringed planet rising over the canyon!
+            if (_playerRoot != null) _playerRoot.rotation = Quaternion.Euler(0f, _yaw, 0f);
+            if (_fpsCamera != null) _fpsCamera.transform.localRotation = Quaternion.Euler(_pitch, 0f, 0f);
+
+            _fx.PlayOpeningArrivalMusic();
+            PushFeed("FRONTIER BREACH · Survey the horizon — First contact in 12s ([N] Ready Early)");
         }
 
         private void OnEnable()
@@ -649,7 +674,7 @@ namespace IdhHarness
                 if (d < bestGateDist) { bestGateDist = d; _nearbyGate = gate; }
             }
 
-            // Animate & detect the 4 Hub Levitating Boulder Rubble Gates!
+            // Animate & detect the 4 Hub Rubble Gates (Kinetic Rock-Blast & Tumble Away!)
             _nearbyArchGate = null;
             float bestArchDist = 11.5f;
             for (int a = 0; a < _archGates.Count; a++)
@@ -659,23 +684,38 @@ namespace IdhHarness
                 {
                     float target = ag.Unlocked ? 1f : 0f;
                     if (!Mathf.Approximately(ag.OpenProgress, target))
-                        ag.OpenProgress = Mathf.MoveTowards(ag.OpenProgress, target, 0.72f * Time.deltaTime);
-                    float ease = ag.OpenProgress * ag.OpenProgress * (3f - 2f * ag.OpenProgress);
+                        ag.OpenProgress = Mathf.MoveTowards(ag.OpenProgress, target, 0.85f * Time.deltaTime);
+                    float pProg = ag.OpenProgress;
+                    float easeOut = 1f - (1f - pProg) * (1f - pProg);
                     for (int n = 0; n < ag.Nodes.Length; n++)
                     {
                         var node = ag.Nodes[n];
                         if (node.Transform == null) continue;
-                        Vector3 pos = Vector3.Lerp(node.CollapsedLocalPos, node.FloatingLocalPos, ease);
-                        Quaternion rot = Quaternion.Slerp(node.CollapsedLocalRot, node.FloatingLocalRot, ease);
-                        // Gentle zero-G telekinetic hover bob & slow drift once levitating!
-                        if (ease > 0.05f)
+                        if (pProg <= 0.001f)
                         {
-                            float bob = Mathf.Sin(t * 1.45f + node.BobPhase) * 0.42f * ease;
-                            pos.y += bob;
-                            rot *= Quaternion.Euler(Mathf.Sin(t * 0.7f + node.BobPhase) * 6f * ease, (t * 8f * ease) % 360f, 0f);
+                            node.Transform.localPosition = node.CollapsedLocalPos;
+                            node.Transform.localRotation = node.CollapsedLocalRot;
+                            node.Transform.gameObject.SetActive(true);
                         }
-                        node.Transform.localPosition = pos;
-                        node.Transform.localRotation = rot;
+                        else
+                        {
+                            // Explosive outward scatter & tumbling rock bounce off to the canyon flanks!
+                            float sideSign = (node.CollapsedLocalPos.x >= 0f) ? 1f : -1f;
+                            if (Mathf.Abs(node.CollapsedLocalPos.x) < 0.35f) sideSign = (n % 2 == 0) ? 1f : -1f;
+                            float zSign = ((n % 3) == 0) ? -1f : 1f;
+                            float scatterX = sideSign * (5.5f + (n % 4) * 2.1f);
+                            float scatterZ = zSign * (3.2f + (n % 3) * 2.4f);
+                            float arcY = 4f * pProg * (1f - pProg) * (2.6f + (n % 3) * 0.9f);
+                            // Secondary subtle rock bounce near the end of the tumble
+                            float bounceY = pProg > 0.72f ? Mathf.Sin((pProg - 0.72f) / 0.28f * Mathf.PI) * 0.55f : 0f;
+                            Vector3 pos = node.CollapsedLocalPos + new Vector3(scatterX * easeOut, arcY + bounceY - pProg * 0.65f, scatterZ * easeOut);
+                            Quaternion spin = Quaternion.Euler(
+                                easeOut * (210f + n * 45f) * zSign,
+                                easeOut * (160f + n * 35f) * sideSign,
+                                easeOut * (260f + n * 50f) * sideSign);
+                            node.Transform.localPosition = pos;
+                            node.Transform.localRotation = node.CollapsedLocalRot * spin;
+                        }
                     }
                 }
                 if (!ag.Unlocked)
@@ -700,11 +740,13 @@ namespace IdhHarness
             ag.Unlocked = true;
             _archUnlocked[ag.ArchIndex] = true;
             if (ag.Blocker != null) ag.Blocker.enabled = false;
-            _fx.PlayDoorSlideOpenAt(ag.Center);
-            _fx.PlayRoomRevealMusic(ag.ArchIndex);
-            _fx.SpawnShockwave(ag.Center + Vector3.up * 1.5f, ag.Accent, 18f);
-            _fx.ImpulseGroundFogBlast(ag.Center, 22f, 14f);
-            PushFeed("★ " + ag.Name + " CLEARED — Boulders Levitating · Path to " + ag.LeadsTo + " Open!");
+            // Kinetic boulder blast & rock avalanche SFX — NO music trigger on Hub arches so music stays clean!
+            _fx.PlayRockTumbleAt(ag.Center);
+            _fx.SpawnShatterBurst(ag.Center + Vector3.up * 1.8f, new Color(0.76f, 0.62f, 0.48f), 22);
+            _fx.SpawnShockwave(ag.Center + Vector3.up * 1.2f, ag.Accent, 16f);
+            _fx.ImpulseGroundFogBlast(ag.Center, 24f, 16f);
+            _cameraShake = Mathf.Max(_cameraShake, 0.34f);
+            PushFeed("★ " + ag.Name + " BLASTED CLEAR — Path to " + ag.LeadsTo + " Open!");
         }
 
         private bool SpendShards(int cost)
@@ -815,7 +857,7 @@ namespace IdhHarness
                 foreach (var r in gate.LockBars) if (r != null) r.sharedMaterial = openMat;
             }
             _fx.PlayDoorSlideOpenAt(gate.transform.position);
-            _fx.PlayRoomRevealMusic(gate.WingIndex + 2);
+            _fx.PlayRoomRevealMusic(gate.WingIndex);
             _fx.SpawnShockwave(gate.transform.position, new Color(0.2f, 1f, 0.65f), 16f);
             PushFeed("★ BLAST DOOR OPENING — " + gate.WingName);
         }
@@ -1033,10 +1075,11 @@ namespace IdhHarness
 
         // ==================== FINITE WAVE DIRECTOR + ROUND MUSIC + HEALTH SCALING ====================
 
-        private void StartFiniteWave(int waveNum)
+        private void StartFiniteWave(int waveNum, bool skipTransitionMusic = false)
         {
             _waveNumber = waveNum;
             _inWaveIntermission = false;
+            _openingSequenceActive = false;
             _waveSpawnQueue.Clear();
 
             // Wave-scaled player survivability boost + modest emergency reserve top-up if empty
@@ -1141,7 +1184,7 @@ namespace IdhHarness
             }
 
             _nextWaveSpawnTime = Time.time + (dedicatedBossWave ? 0.85f : 0.55f);
-            if (!dedicatedBossWave) _fx.PlayWaveStartMusic();
+            if (!dedicatedBossWave && !skipTransitionMusic) _fx.PlayWaveStartMusic();
 
             PushFeed(banner);
         }
@@ -1171,6 +1214,14 @@ namespace IdhHarness
         private void UpdateFiniteWaveDirector()
         {
             float t = Time.time;
+
+            // Opening 12.5s planet-gaze arrival sequence — ZERO enemy spawns while taking in the world!
+            if (_openingSequenceActive)
+            {
+                if (Input.GetKeyDown(KeyCode.N) || t >= _openingSequenceEndsAt)
+                    StartFiniteWave(1, true);
+                return;
+            }
 
             // Continuously drive Dynamic Intensity Music Director (Calm / Combat / Ground Boss / Aerial Boss / Multi-Boss)!
             int groundBossCount = 0;
@@ -1985,13 +2036,8 @@ namespace IdhHarness
                     foreach (var r in _wingGates[i].LockBars) if (r != null) r.sharedMaterial = lockMat;
             }
 
-            _cc.enabled = false;
-            _playerRoot.position = new Vector3(0f, 1.5f, -4f);
-            _cc.enabled = true;
-            _yaw = 0f;
-            _pitch = 0f;
+            BeginOpeningArrivalSequence();
             LockCursor(true);
-            StartFiniteWave(1);
         }
 
         private void RegisterComboAndRewards(int basePoints, int flatShards)
@@ -2682,7 +2728,8 @@ namespace IdhHarness
         private void BuildFirstPersonRig()
         {
             var rig = new GameObject("PlayerFPS");
-            rig.transform.position = new Vector3(0f, 1.5f, -4f);
+            float hubY = IdhProceduralPbr.SampleTerrainHeight(0f, 0f, _sectorPositions);
+            rig.transform.position = new Vector3(0f, hubY + 1.15f, 0f);
             _playerRoot = rig.transform;
 
             _cc = rig.AddComponent<CharacterController>();

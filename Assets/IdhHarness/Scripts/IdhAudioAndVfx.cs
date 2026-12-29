@@ -110,11 +110,13 @@ namespace IdhHarness
         private AudioClip _clipNoGrapple;
         private AudioClip _clipTurretRepair;
         private AudioClip _clipDoorSlide;
+        private AudioClip _clipRockTumble;
         private AudioClip _clipDashWhoosh;
         private AudioClip _clipGrenadeThrow;
         private AudioClip _clipGrenadeBounce;
 
-        // Dynamic Music Beds & Breathing Orchestral Stingers (Holst: The Planets — Public Domain)
+        // Bespoke Dark Sci-Fi Mystery & Battle Score
+        private AudioClip _clipOpeningArrivalMusic;
         private AudioClip _clipMusicBedCalm;
         private AudioClip _clipMusicBedCombat;
         private AudioClip _clipMusicBossGround;
@@ -126,6 +128,7 @@ namespace IdhHarness
         private AudioClip _clipDoorRevealStinger;
         private AudioClip _clipBossArriveStinger;
         private AudioClip _clipBossDefeatStinger;
+        private bool _underscoreArmed;
 
         // Spaceships, Boss Suite & World Ambience
         private AudioClip _clipEnemyLaser;
@@ -242,11 +245,13 @@ namespace IdhHarness
             _clipNoGrapple = SynthGrappleWhiff();
             _clipTurretRepair = SynthTurretWrench();
             _clipDoorSlide = SynthHydraulicDoorSlide();
+            _clipRockTumble = LoadRes("RealSfx/arch_rock_tumble") ?? _clipDoorSlide;
             _clipDashWhoosh = SynthDashWhoosh();
             _clipGrenadeThrow = SynthSweep(360f, 180f, 0.14f, 0.28f);
             _clipGrenadeBounce = SynthSweep(920f, 640f, 0.06f, 0.26f);
 
-            // Dynamic Orchestral Underscore Beds (Holst: The Planets — Public Domain)
+            // Bespoke Dark Sci-Fi Mystery & Battle Score (Interstellar / Destiny / Dune vibe!)
+            _clipOpeningArrivalMusic = LoadRes("RealSfx/music_opening_arrival");
             _clipMusicBedCalm = LoadRes("RealSfx/music_bed_calm");
             _clipMusicBedCombat = LoadRes("RealSfx/music_bed_combat");
             AudioClip fallbackBoss = LoadRes("RealSfx/music_bed_boss");
@@ -254,18 +259,13 @@ namespace IdhHarness
             _clipMusicBossAerial = LoadRes("RealSfx/music_boss_aerial") ?? fallbackBoss;
             _clipMusicBossMulti = LoadRes("RealSfx/music_boss_multi") ?? fallbackBoss;
 
-            // 4 Unique 17-25s Environmental Storytelling Room Themes (phrase-aligned!)
-            AudioClip defaultDoor = LoadRes("RealSfx/music_door_reveal") ?? SynthCinematicStinger(true, true);
+            // Far-Edge Environmental Storytelling Themes (Sanctum & Horizon Spire — zero nearby collisions!)
+            AudioClip defaultDoor = LoadRes("RealSfx/music_room_sanctum") ?? LoadRes("RealSfx/music_door_reveal") ?? SynthCinematicStinger(true, true);
+            AudioClip spireTheme = LoadRes("RealSfx/music_room_spire") ?? defaultDoor;
             _clipDoorRevealStinger = defaultDoor;
-            _clipRoomRevealThemes = new[]
-            {
-                LoadRes("RealSfx/music_room_north") ?? defaultDoor,
-                LoadRes("RealSfx/music_room_west") ?? defaultDoor,
-                LoadRes("RealSfx/music_room_south") ?? defaultDoor,
-                LoadRes("RealSfx/music_room_east") ?? defaultDoor
-            };
+            _clipRoomRevealThemes = new[] { defaultDoor, spireTheme };
 
-            // Breathing Single-Channel Orchestral Stingers (snapped to natural cadences!)
+            // Modern Dark Sci-Fi Transition Cues
             AudioClip ws1 = LoadRes("RealSfx/music_wave_start_1") ?? LoadRes("RealSfx/music_wave_start") ?? SynthCinematicStinger(false, false);
             AudioClip ws2 = LoadRes("RealSfx/music_wave_start_2") ?? ws1;
             _clipWaveStartStingers = new[] { ws1, ws2 };
@@ -301,12 +301,8 @@ namespace IdhHarness
             _jetpackSource.clip = _clipJetpackLoop;
             _jetpackSource.Play();
 
-            // Start ambient space underscore gently on Deck A
-            if (_clipMusicBedCalm != null)
-            {
-                _musicDeckA.clip = _clipMusicBedCalm;
-                _musicDeckA.Play();
-            }
+            // Underscore stays silent until the Opening Arrival sequence finishes (ZERO startup audio churn!)
+            _underscoreArmed = false;
 
             BuildParticleMaterials();
         }
@@ -390,8 +386,46 @@ namespace IdhHarness
 
         // ==================== DYNAMIC MUSIC DIRECTOR & SINGLE-CHANNEL QUEUE ====================
 
+        public void PlayOpeningArrivalMusic()
+        {
+            // Clean reset: ONLY the single 13s Opening Arrival piece plays — zero underscore churn!
+            _stingerQueue.Clear();
+            _currentStingerTag = "opening_arrival";
+            _underscoreArmed = false;
+            if (_musicDeckA != null) { _musicDeckA.Stop(); _musicDeckA.volume = 0f; }
+            if (_musicDeckB != null) { _musicDeckB.Stop(); _musicDeckB.volume = 0f; }
+            if (_musicStingerSource != null && _clipOpeningArrivalMusic != null)
+            {
+                _musicStingerSource.Stop();
+                _musicStingerSource.clip = _clipOpeningArrivalMusic;
+                _musicStingerSource.volume = 0.58f;
+                _musicStingerSource.Play();
+                _stingerCooldownUntil = Time.time + _clipOpeningArrivalMusic.length + 0.5f;
+            }
+        }
+
         public void SetCombatMusicState(bool inCombat, int groundBossCount, int aerialBossCount, bool inIntermission)
         {
+            // Wait until opening arrival finishes (or combat explicitly begins after opening) before raising underscore!
+            if (!_underscoreArmed)
+            {
+                if (!inCombat && _musicStingerSource != null && _musicStingerSource.isPlaying && _currentStingerTag == "opening_arrival")
+                    return;
+                _underscoreArmed = true;
+                _currentIntensity = MusicIntensity.Calm;
+                AudioClip startBed = GetBedClipForIntensity(inCombat ? MusicIntensity.Combat : MusicIntensity.Calm);
+                _currentIntensity = inCombat ? MusicIntensity.Combat : MusicIntensity.Calm;
+                if (startBed != null && _musicDeckA != null)
+                {
+                    _musicDeckA.clip = startBed;
+                    _musicDeckA.volume = 0f;
+                    _musicDeckA.Play();
+                    _deckAActive = true;
+                    _deckBlend = 1f;
+                }
+                return;
+            }
+
             int totalBosses = groundBossCount + aerialBossCount;
             MusicIntensity target;
             if (totalBosses >= 2) target = MusicIntensity.BossMulti;
@@ -512,7 +546,7 @@ namespace IdhHarness
             float targetBlend = _deckAActive ? 1f : 0f;
             _deckBlend = Mathf.MoveTowards(_deckBlend, targetBlend, 0.36f * dt);
 
-            float masterBedVol = GetTargetBedVolume(_currentIntensity) * _musicDuckGain;
+            float masterBedVol = _underscoreArmed ? (GetTargetBedVolume(_currentIntensity) * _musicDuckGain) : 0f;
             if (_musicDeckA != null)
             {
                 _musicDeckA.volume = masterBedVol * _deckBlend;
@@ -738,6 +772,7 @@ namespace IdhHarness
         public void PlayNoGrappleClick() { if (_clipNoGrapple != null) _sfx.PlayOneShot(_clipNoGrapple, 0.72f); }
         public void PlayTurretRepair() { if (_clipTurretRepair != null) _sfx.PlayOneShot(_clipTurretRepair, 0.90f); }
         public void PlayDoorSlideOpenAt(Vector3 pos) { if (_clipDoorSlide != null) PlaySpatial3D(_clipDoorSlide, pos, 0.96f, 12f, 70f, 0.95f, 1.05f, 0.2f); }
+        public void PlayRockTumbleAt(Vector3 pos) { if (_clipRockTumble != null) PlaySpatial3D(_clipRockTumble, pos, 0.95f, 12f, 80f, 0.92f, 1.06f, 0.2f); }
 
         private void PlaySpatial3D(
             AudioClip clip,
@@ -879,8 +914,10 @@ namespace IdhHarness
                 PlayDoorRevealMusic();
                 return;
             }
+            // Never stack a second room reveal while another storytelling track is already breathing!
+            if (_currentStingerTag.StartsWith("room_reveal_")) return;
             int idx = Mathf.Abs(roomThemeIndex) % _clipRoomRevealThemes.Length;
-            EnqueueMusicStinger(_clipRoomRevealThemes[idx], 0.54f, "room_reveal_" + idx, false);
+            EnqueueMusicStinger(_clipRoomRevealThemes[idx], 0.56f, "room_reveal_" + idx, false);
         }
 
         public void PlayBossArrivalMusic()
@@ -1108,80 +1145,80 @@ namespace IdhHarness
             ps.GetComponent<ParticleSystemRenderer>().sharedMaterial = _softGlowMat;
             ps.Play();
 
-            // Layer 1: Dense Rolling Canyon Volumetric Ground Fog (4.5x denser, lush curling billows!)
+            // Layer 1: Light, Readable Rolling Canyon Ground Fog (hugs floor below eye-level — clear sightlines!)
             var mistGo = new GameObject("HDInteractiveGroundFog");
             mistGo.transform.SetParent(playerRoot, false);
-            mistGo.transform.localPosition = new Vector3(0f, -0.35f, 5f);
+            mistGo.transform.localPosition = new Vector3(0f, -0.80f, 5f);
             _interactiveFogPs = mistGo.AddComponent<ParticleSystem>();
             _interactiveFogPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var mmain = _interactiveFogPs.main;
             mmain.playOnAwake = false;
             mmain.loop = true;
             mmain.duration = 8f;
-            mmain.startLifetime = new ParticleSystem.MinMaxCurve(5.5f, 9.5f);
-            mmain.startSpeed = new ParticleSystem.MinMaxCurve(0.35f, 0.95f);
-            mmain.startSize = new ParticleSystem.MinMaxCurve(8.0f, 16.0f);
+            mmain.startLifetime = new ParticleSystem.MinMaxCurve(5.5f, 9.0f);
+            mmain.startSpeed = new ParticleSystem.MinMaxCurve(0.30f, 0.85f);
+            mmain.startSize = new ParticleSystem.MinMaxCurve(6.5f, 12.5f);
             mmain.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-            mmain.startColor = new Color(0.76f, 0.84f, 0.96f, 0.84f);
-            mmain.maxParticles = 540;
+            mmain.startColor = new Color(0.78f, 0.86f, 0.96f, 0.54f);
+            mmain.maxParticles = 340;
             mmain.simulationSpace = ParticleSystemSimulationSpace.World;
             var mem = _interactiveFogPs.emission;
-            mem.rateOverTime = 96.0f;
+            mem.rateOverTime = 56.0f;
             var mshape = _interactiveFogPs.shape;
             mshape.shapeType = ParticleSystemShapeType.Box;
-            mshape.scale = new Vector3(48f, 2.6f, 48f);
+            mshape.scale = new Vector3(52f, 2.0f, 52f);
             var mrot = _interactiveFogPs.rotationOverLifetime;
             mrot.enabled = true;
-            mrot.z = new ParticleSystem.MinMaxCurve(-0.36f, 0.36f);
+            mrot.z = new ParticleSystem.MinMaxCurve(-0.32f, 0.32f);
             var mcol = _interactiveFogPs.colorOverLifetime;
             mcol.enabled = true;
             var mgrad = new Gradient();
             mgrad.SetKeys(
-                new[] { new GradientColorKey(new Color(0.76f, 0.84f, 0.96f), 0f), new GradientColorKey(new Color(0.58f, 0.68f, 0.86f), 1f) },
-                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.68f, 0.20f), new GradientAlphaKey(0.56f, 0.78f), new GradientAlphaKey(0f, 1f) });
+                new[] { new GradientColorKey(new Color(0.80f, 0.87f, 0.97f), 0f), new GradientColorKey(new Color(0.64f, 0.74f, 0.90f), 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.42f, 0.22f), new GradientAlphaKey(0.34f, 0.76f), new GradientAlphaKey(0f, 1f) });
             mcol.color = mgrad;
             var mrend = _interactiveFogPs.GetComponent<ParticleSystemRenderer>();
             mrend.sharedMaterial = _hdFogCloudMat;
             mrend.sortMode = ParticleSystemSortMode.Distance;
-            _fogParticles = new ParticleSystem.Particle[560];
+            _fogParticles = new ParticleSystem.Particle[360];
             _interactiveFogPs.Play();
 
-            // Layer 2: Thick Knee-High Underfoot Swirling Mist (hyper-visible physics wakes right around your feet!)
+            // Layer 2: Low Ankle/Knee-High Swirling Vapor (responsive physics wakes underfoot without blocking view!)
             var kneeGo = new GameObject("HDKneeSwirlMist");
             kneeGo.transform.SetParent(playerRoot, false);
-            kneeGo.transform.localPosition = new Vector3(0f, -1.05f, 3f);
+            kneeGo.transform.localPosition = new Vector3(0f, -1.25f, 3f);
             _kneeMistPs = kneeGo.AddComponent<ParticleSystem>();
             _kneeMistPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var kmain = _kneeMistPs.main;
             kmain.playOnAwake = false;
             kmain.loop = true;
             kmain.duration = 6f;
-            kmain.startLifetime = new ParticleSystem.MinMaxCurve(4.0f, 6.8f);
-            kmain.startSpeed = new ParticleSystem.MinMaxCurve(0.25f, 0.70f);
-            kmain.startSize = new ParticleSystem.MinMaxCurve(4.8f, 9.5f);
+            kmain.startLifetime = new ParticleSystem.MinMaxCurve(4.0f, 6.5f);
+            kmain.startSpeed = new ParticleSystem.MinMaxCurve(0.22f, 0.65f);
+            kmain.startSize = new ParticleSystem.MinMaxCurve(4.2f, 8.2f);
             kmain.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-            kmain.startColor = new Color(0.80f, 0.88f, 0.98f, 0.88f);
-            kmain.maxParticles = 260;
+            kmain.startColor = new Color(0.82f, 0.89f, 0.98f, 0.58f);
+            kmain.maxParticles = 160;
             kmain.simulationSpace = ParticleSystemSimulationSpace.World;
             var kem = _kneeMistPs.emission;
-            kem.rateOverTime = 56.0f;
+            kem.rateOverTime = 32.0f;
             var kshape = _kneeMistPs.shape;
             kshape.shapeType = ParticleSystemShapeType.Box;
-            kshape.scale = new Vector3(26f, 1.0f, 26f);
+            kshape.scale = new Vector3(28f, 0.85f, 28f);
             var krot = _kneeMistPs.rotationOverLifetime;
             krot.enabled = true;
-            krot.z = new ParticleSystem.MinMaxCurve(-0.45f, 0.45f);
+            krot.z = new ParticleSystem.MinMaxCurve(-0.42f, 0.42f);
             var kcol = _kneeMistPs.colorOverLifetime;
             kcol.enabled = true;
             var kgrad = new Gradient();
             kgrad.SetKeys(
-                new[] { new GradientColorKey(new Color(0.82f, 0.88f, 0.98f), 0f), new GradientColorKey(new Color(0.62f, 0.72f, 0.88f), 1f) },
-                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.72f, 0.18f), new GradientAlphaKey(0.58f, 0.75f), new GradientAlphaKey(0f, 1f) });
+                new[] { new GradientColorKey(new Color(0.84f, 0.90f, 0.98f), 0f), new GradientColorKey(new Color(0.66f, 0.76f, 0.90f), 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.44f, 0.20f), new GradientAlphaKey(0.36f, 0.76f), new GradientAlphaKey(0f, 1f) });
             kcol.color = kgrad;
             var krend = _kneeMistPs.GetComponent<ParticleSystemRenderer>();
             krend.sharedMaterial = _hdFogCloudMat;
             krend.sortMode = ParticleSystemSortMode.Distance;
-            _kneeMistParticles = new ParticleSystem.Particle[280];
+            _kneeMistParticles = new ParticleSystem.Particle[180];
             _kneeMistPs.Play();
         }
 
