@@ -185,7 +185,7 @@ namespace IdhHarness
 
         public static void ApplyHighFidelitySkybox(Camera cam)
         {
-            // 1. Deep-Space Alien Nebula & Starfield Panoramic Skybox (pure sci-fi space atmosphere — NO earth/Arizona trees!)
+            // 1. Deep-Space Alien Nebula & Starfield Panoramic Skybox
             Shader panoShader = Shader.Find("Skybox/Panoramic");
             if (panoShader != null)
             {
@@ -200,42 +200,101 @@ namespace IdhHarness
                 DynamicGI.UpdateEnvironment();
             }
 
-            // 2. COLOSSAL Horizon-Looming Parallax Planet Backdrop (Destiny/Halo vista scale!)
-            // Placed far past the outer canyon rim (`580m` away, `440m` diameter!) with fog-immune unlit crescent shading!
+            // 2. COLOSSAL Horizon-Looming Parallax Planet Backdrop — properly proportioned & FAR outside the arena!
+            // Sphere radius = 0.5f, so Ring innerR/outerR MUST be 0.66f..1.08f (NOT 2.35f which sliced through the map!)
             Mesh hiResSphere = CreateHighResSphereMesh(72, 54);
-            Mesh hiResRing = CreatePlanetaryRingDiscMesh(120, 1.32f, 2.35f);
+            Mesh hiResRing = CreatePlanetaryRingDiscMesh(120, 0.66f, 1.08f);
 
             var planetRoot = new GameObject("SkyMegaPlanetVista");
-            planetRoot.transform.position = new Vector3(195f, 130f, 540f);
-            planetRoot.transform.rotation = Quaternion.Euler(20f, -28f, -24f);
+            planetRoot.transform.position = new Vector3(260f, 205f, 840f);
+            planetRoot.transform.rotation = Quaternion.Euler(22f, -26f, -22f);
 
             var planet = new GameObject("MegaGasGiantFacade");
             planet.transform.SetParent(planetRoot.transform, false);
-            planet.transform.localScale = Vector3.one * 430f;
+            planet.transform.localScale = Vector3.one * 380f;
             planet.AddComponent<MeshFilter>().sharedMesh = hiResSphere;
             var pmr = planet.AddComponent<MeshRenderer>();
             pmr.sharedMaterial = CreateMegaPlanetVistaMaterial();
             pmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             pmr.receiveShadows = false;
 
-            // Paper-thin colossal sweeping Saturnian Ring with Cassini divisions
             var ring = new GameObject("MegaPlanetRingSystem");
             ring.transform.SetParent(planetRoot.transform, false);
-            ring.transform.localScale = Vector3.one * 430f;
+            ring.transform.localScale = Vector3.one * 380f;
             ring.AddComponent<MeshFilter>().sharedMesh = hiResRing;
             var rmr = ring.AddComponent<MeshRenderer>();
             rmr.sharedMaterial = CreatePlanetaryRingMaterial();
             rmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
-            // Secondary Distant Crescent Ice Moon across the opposite quadrant of space
             var moon = new GameObject("DistantCrescentMoon");
-            moon.transform.position = new Vector3(-340f, 210f, 440f);
-            moon.transform.localScale = Vector3.one * 88f;
+            moon.transform.position = new Vector3(-420f, 260f, 680f);
+            moon.transform.localScale = Vector3.one * 92f;
             moon.AddComponent<MeshFilter>().sharedMesh = hiResSphere;
             var mmr = moon.AddComponent<MeshRenderer>();
             mmr.sharedMaterial = CreateCrescentMoonMaterial();
             mmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mmr.receiveShadows = false;
+        }
+
+        /// <summary>
+        /// Layered floor-level drifting ground fog sheets hugging the canyon floor (y = 0.55m & 1.45m)
+        /// for genuine moody ground-level atmospheric mist!
+        /// </summary>
+        public static GameObject CreateGroundFogBlanket(out Material fogSheetMat)
+        {
+            const int sz = 256;
+            Texture2D tex = new Texture2D(sz, sz, TextureFormat.RGBA32, true);
+            tex.wrapMode = TextureWrapMode.Repeat;
+            Color[] px = new Color[sz * sz];
+            for (int y = 0; y < sz; y++)
+            {
+                float v = y / (float)sz;
+                for (int x = 0; x < sz; x++)
+                {
+                    float u = x / (float)sz;
+                    // Seamless tileable wispy fog using 2D periodic angles
+                    float a = u * Mathf.PI * 2f;
+                    float b = v * Mathf.PI * 2f;
+                    float n1 = Mathf.PerlinNoise(Mathf.Cos(a) * 1.6f + 3f, Mathf.Sin(b) * 1.6f + 3f);
+                    float n2 = Mathf.PerlinNoise(Mathf.Sin(a) * 3.4f + 9f, Mathf.Cos(b) * 3.4f + 9f);
+                    float wisp = Mathf.SmoothStep(0.30f, 0.84f, n1 * 0.65f + n2 * 0.35f);
+                    px[y * sz + x] = new Color(0.54f, 0.60f, 0.74f, wisp * 0.22f);
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+
+            Shader sh = Shader.Find("Particles/Standard Unlit")
+                ?? Shader.Find("Legacy Shaders/Particles/Alpha Blended")
+                ?? Shader.Find("Unlit/Transparent");
+            fogSheetMat = new Material(sh);
+            fogSheetMat.SetTexture("_MainTex", tex);
+            fogSheetMat.SetTextureScale("_MainTex", new Vector2(10f, 10f));
+            if (fogSheetMat.HasProperty("_Mode"))
+            {
+                fogSheetMat.SetFloat("_Mode", 2f);
+                fogSheetMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                fogSheetMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                fogSheetMat.SetInt("_ZWrite", 0);
+                fogSheetMat.renderQueue = 3000;
+            }
+
+            var root = new GameObject("GroundLevelFogBlanket");
+            foreach (float layerY in new[] { 0.55f, 1.40f })
+            {
+                var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                Object.DestroyImmediate(quad.GetComponent<Collider>());
+                quad.name = "GroundFogLayer_" + layerY.ToString("0.0");
+                quad.transform.SetParent(root.transform, false);
+                quad.transform.position = new Vector3(0f, layerY, 0f);
+                quad.transform.rotation = Quaternion.Euler(90f, layerY > 1f ? 32f : 0f, 0f);
+                quad.transform.localScale = new Vector3(310f, 310f, 1f);
+                var mr = quad.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = fogSheetMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+            }
+            return root;
         }
 
         private static Texture2D CreateDeepSpaceNebulaPanorama(int w, int h)

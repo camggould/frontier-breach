@@ -226,6 +226,7 @@ namespace IdhHarness
         private Material _sanctuaryDomeMat;
         private Material _sanctuaryWarnMat;
         private Material _lockedGateMat;
+        private Material _groundFogMat;
 
         private float _muzzleFlashUntil;
         private float _hitmarkerUntil;
@@ -487,6 +488,12 @@ namespace IdhHarness
             UpdateEnemiesAndProjectiles();
             UpdateEncountersAndTracers();
             UpdateComboAndRegen();
+
+            // Gently scroll floor-level rolling ground fog texture!
+            if (_groundFogMat != null)
+            {
+                _groundFogMat.SetTextureOffset("_MainTex", new Vector2(Time.time * 0.018f, Time.time * 0.011f));
+            }
 
             if (Input.GetKeyDown(KeyCode.Tab))
                 BlinkWarpToHighestPrioritySector();
@@ -2029,15 +2036,19 @@ namespace IdhHarness
 
         private void BuildMultiZoneFrontierWorld()
         {
-            float[] sectorElevations = { 2.4f, 0.6f, -1.2f, 2.8f, 0.4f, -1.5f, 3.2f, 0.8f, -1.0f, 1.8f };
+            // Explicit non-cardinal angles (>=20 deg clear of N/E/W/S!) so ALL 4 Rock Archways
+            // line up straight down open canyon corridors directly into their 4 Biome Compounds!
+            float[] sectorAnglesDeg = { 22f, 46f, 68f, 112f, 136f, 160f, 202f, 234f, 296f, 334f };
+            float[] sectorElevations = { 2.0f, 0.6f, -1.0f, 2.2f, 0.4f, -1.2f, 2.4f, 0.8f, -0.8f, 1.6f };
             for (int i = 0; i < SectorCount; i++)
             {
-                float angle = (i / (float)SectorCount) * Mathf.PI * 2f;
+                float angle = sectorAnglesDeg[i] * Mathf.Deg2Rad;
                 _sectorPositions[i] = new Vector3(Mathf.Cos(angle) * SectorRingRadius, sectorElevations[i], Mathf.Sin(angle) * SectorRingRadius);
                 _sectorColors[i] = Color.HSVToRGB(i / (float)SectorCount, 0.72f, 0.90f);
             }
 
             IdhProceduralPbr.CreateSculptedCanyonTerrain(_sectorPositions);
+            IdhProceduralPbr.CreateGroundFogBlanket(out _groundFogMat);
 
             IdhHighFidelityMeshes.CreateBeveledPad("CentralHubVaultPad", Vector3.zero, 8.2f, 1.0f, _hubVaultMat, new Color(1f, 0.80f, 0.24f));
             var hubDome = CreateSanctuaryDomeVisual(Vector3.zero, 11.5f, out Renderer hubDomeRend);
@@ -2048,15 +2059,26 @@ namespace IdhHarness
                 DomeVisual = hubDome, DomeRenderer = hubDomeRend
             });
 
-            IdhHighFidelityMeshes.CreateOutpostShelter(new Vector3(0f, 0.05f, 11.5f), Quaternion.Euler(0f, 180f, 0f), _metalPadMat, _darkMetalMat, new Color(1f, 0.80f, 0.24f));
-            IdhHighFidelityMeshes.CreateSatelliteRelayTower(new Vector3(7.5f, 0.05f, 10.5f), Quaternion.Euler(0f, -145f, 0f), _metalPadMat, _darkMetalMat, new Color(0.16f, 0.90f, 1f));
+            IdhHighFidelityMeshes.CreateSatelliteRelayTower(new Vector3(9.5f, 0.05f, 9.5f), Quaternion.Euler(0f, -135f, 0f), _metalPadMat, _darkMetalMat, new Color(0.16f, 0.90f, 1f));
             SpawnPerkPedestal(new Vector3(-5.5f, 0.25f, 4.5f), PerkKind.MedGel, "MED-GEL DISPENSER", "+65% Hull HP", 80, true, new Color(0.2f, 1f, 0.45f), -1);
             SpawnPerkPedestal(new Vector3(5.5f, 0.25f, 4.5f), PerkKind.AmmoSupply, "AMMO REQUISITION", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), -1);
             SpawnPerkPedestal(new Vector3(0f, 0.25f, 7.2f), PerkKind.CompanionDrone, "WINGMAN COMBAT DRONE", "Autonomous Orbiting Companion (Max 2)", 380, true, new Color(0.18f, 0.96f, 0.86f), -1);
 
-            // 4 Towering Natural Rock Archways carving through the dividing inner canyon ridge ring!
+            // 8 L-Shaped Tactical Bulkhead Cover Walls breaking up open Central Basin sightlines (bob & weave combat!)
+            for (int c = 0; c < 8; c++)
+            {
+                float ca = (c * 45f + 22.5f) * Mathf.Deg2Rad;
+                float cr = (c % 2 == 0) ? 26.5f : 33.5f;
+                float cx = Mathf.Cos(ca) * cr;
+                float cz = Mathf.Sin(ca) * cr;
+                float cy = IdhProceduralPbr.SampleTerrainHeight(cx, cz, _sectorPositions);
+                Color trim = (c % 2 == 0) ? new Color(0.16f, 0.90f, 1.0f) : new Color(1.0f, 0.56f, 0.16f);
+                IdhHighFidelityMeshes.CreateTacticalCoverWall(new Vector3(cx, cy, cz), -ca * Mathf.Rad2Deg + 90f, _metalPadMat, _darkMetalMat, trim);
+            }
+
+            // 4 Grounded Natural Rock Archways — EVERY archway aligns straight into its own Explorable Biome Compound!
             Color[] archTints = {
-                new Color(0.98f, 0.48f, 0.16f), // North -> Armory Gorge
+                new Color(0.98f, 0.48f, 0.16f), // North -> Armory Compound
                 new Color(0.16f, 0.92f, 1.00f), // East  -> Crystal Cavern
                 new Color(0.22f, 0.95f, 0.58f), // West  -> Aeon Citadel
                 new Color(0.85f, 0.30f, 1.00f)  // South -> Sunken Sanctum
@@ -2068,20 +2090,19 @@ namespace IdhHarness
                 float yRot = (a == 1 || a == 2) ? 90f : 0f;
                 IdhHighFidelityMeshes.CreateNaturalRockArchway(ap, yRot, _caveRockMat, archTints[a]);
 
-                // Place a strategic Auto-Sentry Turret Hardpoint defending each Canyon Archway choke point!
+                // Strategic Auto-Sentry Turret Hardpoint defending each Archway choke pass!
                 Vector3 inward = (-new Vector3(ap.x, 0f, ap.z)).normalized;
                 Vector3 side = Vector3.Cross(Vector3.up, inward).normalized;
                 Vector3 hpPos = ap + inward * 9.5f + side * 6.5f;
                 hpPos.y = IdhProceduralPbr.SampleTerrainHeight(hpPos.x, hpPos.z, _sectorPositions);
                 SpawnTurretHardpoint(archNames[a], hpPos);
             }
-            // Plus 2 Central Hub Flanking Auto-Sentry Turret Hardpoints!
             SpawnTurretHardpoint("HUB WEST", new Vector3(-16f, IdhProceduralPbr.SampleTerrainHeight(-16f, 12f, _sectorPositions), 12f));
             SpawnTurretHardpoint("HUB EAST", new Vector3( 16f, IdhProceduralPbr.SampleTerrainHeight( 16f, 12f, _sectorPositions), 12f));
 
             for (int i = 0; i < SectorCount; i++)
             {
-                float angle = (i / (float)SectorCount) * Mathf.PI * 2f;
+                float angle = sectorAnglesDeg[i] * Mathf.Deg2Rad;
                 Vector3 pos = _sectorPositions[i];
 
                 IdhHighFidelityMeshes.CreateBeveledPad("SectorPad_" + (i + 1).ToString("00"), pos, 7.6f, 1.0f, _metalPadMat, _sectorColors[i]);
@@ -2096,36 +2117,71 @@ namespace IdhHarness
                 Vector3 outward = new Vector3(pos.x, 0f, pos.z).normalized;
                 Vector3 tangent = new Vector3(-Mathf.Sin(angle), 0f, Mathf.Cos(angle));
 
-                Vector3 bPos = pos + outward * 9.8f;
-                bPos.y = IdhProceduralPbr.SampleTerrainHeight(bPos.x, bPos.z, _sectorPositions) - 0.1f;
-                IdhHighFidelityMeshes.CreateOutpostShelter(bPos, Quaternion.LookRotation(-outward), _metalPadMat, _darkMetalMat, _sectorColors[i]);
+                // Clean tactical cover bulkhead + dark-gunmetal relay tower (NO blocking cubby shelters!)
+                Vector3 coverPos = pos + outward * 10.5f;
+                coverPos.y = IdhProceduralPbr.SampleTerrainHeight(coverPos.x, coverPos.z, _sectorPositions);
+                IdhHighFidelityMeshes.CreateTacticalCoverWall(coverPos, -angle * Mathf.Rad2Deg + 90f, _metalPadMat, _darkMetalMat, _sectorColors[i]);
 
-                Vector3 aPos = pos + tangent * 8.4f;
+                Vector3 aPos = pos + tangent * 8.6f;
                 aPos.y = IdhProceduralPbr.SampleTerrainHeight(aPos.x, aPos.z, _sectorPositions) - 0.1f;
                 IdhHighFidelityMeshes.CreateSatelliteRelayTower(aPos, Quaternion.LookRotation(-outward), _metalPadMat, _darkMetalMat, _sectorColors[i]);
             }
 
             BuildRefinedRoomsAndCaves();
 
-            // Scatter realistic Poly Haven photogrammetry boulders across the expanded 350m canyon!
+            // Scatter deeply-grounded boulders outside Central Hub & corridors (ZERO floating rocks!)
             UnityEngine.Random.InitState(42);
-            for (int i = 0; i < 64; i++)
+            for (int i = 0; i < 48; i++)
             {
-                float r = UnityEngine.Random.Range(22f, 126f);
+                float r = UnityEngine.Random.Range(30f, 124f);
                 if (Mathf.Abs(r - SectorRingRadius) < 12.5f) continue;
                 float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
                 float px = Mathf.Cos(a) * r;
                 float pz = Mathf.Sin(a) * r;
-                if (TooCloseToAnyWing(px, pz) || TooCloseToAnyArchPass(px, pz)) continue;
+                if (TooCloseToAnyWing(px, pz) || TooCloseToAnyArchPass(px, pz) || OnCardinalCorridor(px, pz)) continue;
 
                 float py = IdhProceduralPbr.SampleTerrainHeight(px, pz, _sectorPositions);
-                float sx = UnityEngine.Random.Range(2.8f, 6.2f);
-                float sy = UnityEngine.Random.Range(2.0f, 5.4f);
-                float sz = UnityEngine.Random.Range(2.8f, 5.8f);
+                float sx = UnityEngine.Random.Range(2.8f, 5.4f);
+                float sy = UnityEngine.Random.Range(2.2f, 4.4f);
+                float sz = UnityEngine.Random.Range(2.8f, 5.2f);
+                // Sunk firmly into terrain (-sy * 0.25f) so rocks NEVER hover or stick out!
                 IdhHighFidelityMeshes.CreateSculptedBoulder(
-                    new Vector3(px, py + sy * 0.20f, pz), new Vector3(sx, sy, sz),
+                    new Vector3(px, py - sy * 0.18f, pz), new Vector3(sx, sy, sz),
                     UnityEngine.Random.Range(0f, 360f), i % 4, (i % 3 == 0) ? _caveRockMat : _canyonRockMat, true);
             }
+
+            // Scatter 85 grounded bioluminescent alien grass & glowing spore-plant clusters across the canyon!
+            Color[] floraColors = {
+                new Color(0.18f, 0.96f, 0.72f),
+                new Color(0.16f, 0.86f, 1.00f),
+                new Color(0.84f, 0.42f, 1.00f),
+                new Color(1.00f, 0.68f, 0.20f)
+            };
+            UnityEngine.Random.InitState(777);
+            for (int f = 0; f < 85; f++)
+            {
+                float r = UnityEngine.Random.Range(16f, 122f);
+                float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                float fx = Mathf.Cos(a) * r;
+                float fz = Mathf.Sin(a) * r;
+                if (Mathf.Abs(r - SectorRingRadius) < 8.5f) continue;
+                if (TooCloseToAnyWing(fx, fz)) continue;
+                float fy = IdhProceduralPbr.SampleTerrainHeight(fx, fz, _sectorPositions);
+                if (fy > 9.0f) continue; // Keep plants grounded in valleys, floor & canyon walls, not mountain peaks
+                IdhHighFidelityMeshes.CreateAlienFloraCluster(
+                    new Vector3(fx, fy - 0.05f, fz),
+                    UnityEngine.Random.Range(0.75f, 1.45f),
+                    floraColors[f % floraColors.Length],
+                    100 + f);
+            }
+        }
+
+        private static bool OnCardinalCorridor(float x, float z)
+        {
+            // Keep a clean 14m-wide sightline corridor straight from Central Hub through each Archway to its Biome Compound!
+            if (Mathf.Abs(x) < 12f && Mathf.Abs(z) > 16f && Mathf.Abs(z) < 115f) return true;
+            if (Mathf.Abs(z) < 12f && Mathf.Abs(x) > 16f && Mathf.Abs(x) < 115f) return true;
+            return false;
         }
 
         private void SpawnTurretHardpoint(string name, Vector3 pos)
@@ -2153,80 +2209,89 @@ namespace IdhHarness
 
         private void BuildRefinedRoomsAndCaves()
         {
-            // WING 0 (NORTH, +5m): Sloped Armored Fortress Armory Bunker
+            // WING 0 (NORTH, +5.5m): Explorable Multi-Bay Ironclad Armory Compound (30m x 26m with interior cover & side bays!)
             Vector3 w0 = IdhProceduralPbr.WingPositions[0];
             var armory = new GameObject("Room_ArmoryBunker");
             armory.transform.position = w0;
             Material amberTrim = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(0.98f, 0.50f, 0.14f));
-            CreateSolidBlock(armory.transform, "Floor", new Vector3(0f, 0.1f, 0f), new Vector3(20f, 0.3f, 20f), Vector3.zero, _metalPadMat);
-            CreateSolidBlock(armory.transform, "BackArmorWall", new Vector3(0f, 4.1f, 9.6f), new Vector3(20f, 8.6f, 1.4f), new Vector3(-12f, 0f, 0f), _darkMetalMat);
-            CreateSolidBlock(armory.transform, "LeftArmorWall", new Vector3(-9.6f, 4.1f, 0f), new Vector3(1.4f, 8.6f, 20f), new Vector3(0f, 0f, -12f), _darkMetalMat);
-            CreateSolidBlock(armory.transform, "RightArmorWall", new Vector3(9.6f, 4.1f, 0f), new Vector3(1.4f, 8.6f, 20f), new Vector3(0f, 0f, 12f), _darkMetalMat);
-            CreateSolidBlock(armory.transform, "FrontLeft", new Vector3(-6.8f, 4.0f, -9.6f), new Vector3(6.8f, 8.4f, 1.4f), new Vector3(10f, 14f, 0f), _darkMetalMat);
-            CreateSolidBlock(armory.transform, "FrontRight", new Vector3(6.8f, 4.0f, -9.6f), new Vector3(6.8f, 8.4f, 1.4f), new Vector3(10f, -14f, 0f), _darkMetalMat);
-            CreateSolidBlock(armory.transform, "DoorArchTop", new Vector3(0f, 7.0f, -9.2f), new Vector3(8.5f, 2.2f, 2.2f), new Vector3(8f, 0f, 0f), _metalPadMat);
-            CreateSolidBlock(armory.transform, "RoofLeftSlope", new Vector3(-5.0f, 8.4f, 0f), new Vector3(11.5f, 0.9f, 20.5f), new Vector3(0f, 0f, 10f), _metalPadMat);
-            CreateSolidBlock(armory.transform, "RoofRightSlope", new Vector3(5.0f, 8.4f, 0f), new Vector3(11.5f, 0.9f, 20.5f), new Vector3(0f, 0f, -10f), _metalPadMat);
-            CreateSolidBlock(armory.transform, "EntryGlowL", new Vector3(-3.6f, 3.0f, -9.8f), new Vector3(0.25f, 5.2f, 0.25f), Vector3.zero, amberTrim);
-            CreateSolidBlock(armory.transform, "EntryGlowR", new Vector3(3.6f, 3.0f, -9.8f), new Vector3(0.25f, 5.2f, 0.25f), Vector3.zero, amberTrim);
-            IdhHighFidelityMeshes.CreateSculptedBoulder(w0 + new Vector3(-11.5f, 1.6f, -6f), new Vector3(3.8f, 3.2f, 4.2f), 25f, 0, _canyonRockMat, true);
-            IdhHighFidelityMeshes.CreateSculptedBoulder(w0 + new Vector3(11.5f, 1.6f, -6f), new Vector3(3.8f, 3.2f, 4.2f), 140f, 1, _canyonRockMat, true);
-            AddInteriorLight(armory.transform, new Vector3(0f, 6.5f, 0f), new Color(1f, 0.65f, 0.25f), 28f, 3.2f);
-            AddWingLandmarkBeam(w0 + new Vector3(0f, 26f, 9f), new Color(0.98f, 0.45f, 0.15f));
-            SpawnPerkPedestal(w0 + new Vector3(-4.5f, 0.25f, 2.5f), PerkKind.RapidPlasma, "RAPID PLASMA BARREL", "Twin Barrels + 2x RPM + 28-Mag", 150, false, new Color(0.98f, 0.45f, 0.15f), 0);
-            SpawnPerkPedestal(w0 + new Vector3(4.5f, 0.25f, 2.5f), PerkKind.ShockwaveRounds, "SHOCKWAVE AoE LAUNCHER", "Under-Barrel AoE Blast Rounds", 220, false, new Color(0.24f, 0.72f, 1.0f), 0);
-            SpawnPerkPedestal(w0 + new Vector3(-4.5f, 0.25f, 6.2f), PerkKind.AmmoSupply, "ARMORY AMMO CRATE", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), 0);
-            SpawnPerkPedestal(w0 + new Vector3(4.5f, 0.25f, 6.2f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Exponential Scaling: +34% Rifle & +28% Grenade DMG", 280, true, new Color(1.0f, 0.78f, 0.20f), 0);
+            CreateSolidBlock(armory.transform, "Floor", new Vector3(0f, 0.05f, 0f), new Vector3(30f, 0.3f, 26f), Vector3.zero, _metalPadMat);
+            CreateSolidBlock(armory.transform, "BackArmorWall", new Vector3(0f, 4.4f, 12.6f), new Vector3(30f, 9.0f, 1.4f), new Vector3(-8f, 0f, 0f), _darkMetalMat);
+            CreateSolidBlock(armory.transform, "LeftArmorWall", new Vector3(-14.6f, 4.4f, 0f), new Vector3(1.4f, 9.0f, 26f), new Vector3(0f, 0f, -8f), _darkMetalMat);
+            CreateSolidBlock(armory.transform, "RightArmorWall", new Vector3(14.6f, 4.4f, 0f), new Vector3(1.4f, 9.0f, 26f), new Vector3(0f, 0f, 8f), _darkMetalMat);
+            CreateSolidBlock(armory.transform, "FrontLeft", new Vector3(-9.5f, 4.2f, -12.6f), new Vector3(10.5f, 8.6f, 1.4f), new Vector3(8f, 10f, 0f), _darkMetalMat);
+            CreateSolidBlock(armory.transform, "FrontRight", new Vector3(9.5f, 4.2f, -12.6f), new Vector3(10.5f, 8.6f, 1.4f), new Vector3(8f, -10f, 0f), _darkMetalMat);
+            CreateSolidBlock(armory.transform, "DoorArchTop", new Vector3(0f, 7.6f, -12.2f), new Vector3(10.8f, 2.2f, 2.2f), new Vector3(6f, 0f, 0f), _metalPadMat);
+            CreateSolidBlock(armory.transform, "RoofLeftSlope", new Vector3(-7.4f, 9.0f, 0f), new Vector3(16.2f, 0.9f, 26.5f), new Vector3(0f, 0f, 8f), _metalPadMat);
+            CreateSolidBlock(armory.transform, "RoofRightSlope", new Vector3(7.4f, 9.0f, 0f), new Vector3(16.2f, 0.9f, 26.5f), new Vector3(0f, 0f, -8f), _metalPadMat);
+            CreateSolidBlock(armory.transform, "EntryGlowL", new Vector3(-4.4f, 3.2f, -12.8f), new Vector3(0.28f, 5.8f, 0.28f), Vector3.zero, amberTrim);
+            CreateSolidBlock(armory.transform, "EntryGlowR", new Vector3(4.4f, 3.2f, -12.8f), new Vector3(0.28f, 5.8f, 0.28f), Vector3.zero, amberTrim);
+            // Interior armored structural pillars & tactical bay dividers so it feels like a real explorable armory hall!
+            CreateSolidBlock(armory.transform, "InteriorDividerL", new Vector3(-6.2f, 2.6f, -2.5f), new Vector3(1.1f, 5.2f, 7.5f), Vector3.zero, _darkMetalMat);
+            CreateSolidBlock(armory.transform, "InteriorDividerR", new Vector3( 6.2f, 2.6f, -2.5f), new Vector3(1.1f, 5.2f, 7.5f), Vector3.zero, _darkMetalMat);
+            AddInteriorLight(armory.transform, new Vector3(0f, 7.0f, 0f), new Color(1f, 0.68f, 0.28f), 38f, 3.6f);
+            AddWingLandmarkBeam(w0 + new Vector3(0f, 11.2f, -11.5f), new Color(0.98f, 0.45f, 0.15f));
+            SpawnPerkPedestal(w0 + new Vector3(-10.2f, 0.25f, 2.0f), PerkKind.RapidPlasma, "RAPID PLASMA BARREL", "Twin Barrels + 2x RPM + 28-Mag", 150, false, new Color(0.98f, 0.45f, 0.15f), 0);
+            SpawnPerkPedestal(w0 + new Vector3( 10.2f, 0.25f, 2.0f), PerkKind.ShockwaveRounds, "SHOCKWAVE AoE LAUNCHER", "Under-Barrel AoE Blast Rounds", 220, false, new Color(0.24f, 0.72f, 1.0f), 0);
+            SpawnPerkPedestal(w0 + new Vector3(-4.5f, 0.25f, 8.2f), PerkKind.AmmoSupply, "ARMORY AMMO CRATE", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), 0);
+            SpawnPerkPedestal(w0 + new Vector3( 4.5f, 0.25f, 8.2f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Exponential Scaling: +34% Rifle & +28% Grenade DMG", 280, true, new Color(1.0f, 0.78f, 0.20f), 0);
 
-            // WING 1 (EAST, -2.8m): Organic Crystal Cavern
+            // WING 1 (EAST, -3.8m): Explorable Bioluminescent Crystal Cavern Grotto (32m x 30m with central crystal spire & glowing flora!)
             Vector3 w1 = IdhProceduralPbr.WingPositions[1];
             var cavern = new GameObject("Cave_CrystalCavern");
             cavern.transform.position = w1;
-            CreateSolidBlock(cavern.transform, "CaveFloor", new Vector3(0f, 0.05f, 0f), new Vector3(22f, 0.3f, 22f), Vector3.zero, _caveRockMat);
-            CreateSolidBlock(cavern.transform, "CaveBack", new Vector3(10.8f, 4.5f, 0f), new Vector3(2.8f, 10.5f, 23f), new Vector3(0f, 0f, 10f), _caveRockMat);
-            CreateSolidBlock(cavern.transform, "CaveNorthWall", new Vector3(0f, 4.5f, 10.8f), new Vector3(23f, 10.5f, 2.8f), new Vector3(-10f, 0f, 0f), _caveRockMat);
-            CreateSolidBlock(cavern.transform, "CaveSouthWall", new Vector3(0f, 4.5f, -10.8f), new Vector3(23f, 10.5f, 2.8f), new Vector3(10f, 0f, 0f), _caveRockMat);
-            CreateSolidBlock(cavern.transform, "CaveRoof", new Vector3(2f, 9.2f, 0f), new Vector3(22f, 2.4f, 24f), new Vector3(0f, 0f, -6f), _caveRockMat);
-            CreateSolidBlock(cavern.transform, "CaveArchTop", new Vector3(-9.8f, 7.6f, 0f), new Vector3(3.6f, 3.2f, 22f), new Vector3(0f, 0f, 12f), _caveRockMat);
-            IdhHighFidelityMeshes.CreateSculptedBoulder(w1 + new Vector3(-10.2f, 2.6f, -9.2f), new Vector3(3.6f, 4.8f, 3.6f), 40f, 2, _caveRockMat, true);
-            IdhHighFidelityMeshes.CreateSculptedBoulder(w1 + new Vector3(-10.2f, 2.6f, 9.2f), new Vector3(3.6f, 4.8f, 3.6f), 195f, 3, _caveRockMat, true);
+            CreateSolidBlock(cavern.transform, "CaveFloor", new Vector3(0f, 0.05f, 0f), new Vector3(32f, 0.3f, 30f), Vector3.zero, _caveRockMat);
+            CreateSolidBlock(cavern.transform, "CaveBack", new Vector3(15.6f, 5.0f, 0f), new Vector3(2.8f, 11.2f, 31f), new Vector3(0f, 0f, 8f), _caveRockMat);
+            CreateSolidBlock(cavern.transform, "CaveNorthWall", new Vector3(0f, 5.0f, 14.6f), new Vector3(32f, 11.2f, 2.8f), new Vector3(-8f, 0f, 0f), _caveRockMat);
+            CreateSolidBlock(cavern.transform, "CaveSouthWall", new Vector3(0f, 5.0f, -14.6f), new Vector3(32f, 11.2f, 2.8f), new Vector3(8f, 0f, 0f), _caveRockMat);
+            CreateSolidBlock(cavern.transform, "CaveRoof", new Vector3(1.5f, 10.2f, 0f), new Vector3(31f, 2.2f, 31f), new Vector3(0f, 0f, -5f), _caveRockMat);
+            CreateSolidBlock(cavern.transform, "CaveArchTop", new Vector3(-14.6f, 8.4f, 0f), new Vector3(3.4f, 3.2f, 30f), new Vector3(0f, 0f, 10f), _caveRockMat);
+            // Central walkable crystal monolith spire splitting the cavern into looping exploration lanes!
             Material cavCrystalMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(0.15f, 0.92f, 1f));
-            for (int c = 0; c < 7; c++)
+            var centerSpire = new GameObject("CavernCentralCrystalSpire");
+            centerSpire.transform.SetParent(cavern.transform, false);
+            centerSpire.transform.localPosition = new Vector3(0f, 4.6f, 0f);
+            centerSpire.transform.localScale = new Vector3(2.6f, 5.2f, 2.6f);
+            centerSpire.AddComponent<MeshFilter>().sharedMesh = IdhHighFidelityMeshes.GetFacetedCrystalMesh();
+            centerSpire.AddComponent<MeshRenderer>().sharedMaterial = cavCrystalMat;
+            centerSpire.AddComponent<BoxCollider>();
+            for (int c = 0; c < 8; c++)
             {
-                float ca = (c / 7f) * Mathf.PI * 2f;
+                float ca = (c / 8f) * Mathf.PI * 2f;
                 var stal = new GameObject("CaveCrystalStalactite_" + c);
                 stal.transform.SetParent(cavern.transform, false);
-                stal.transform.localPosition = new Vector3(Mathf.Cos(ca) * 7.2f, 7.3f, Mathf.Sin(ca) * 7.2f);
-                stal.transform.localScale = new Vector3(0.85f, 2.1f, 0.85f);
-                stal.transform.localRotation = Quaternion.Euler(UnityEngine.Random.Range(-12f, 12f), c * 50f, 180f);
+                stal.transform.localPosition = new Vector3(Mathf.Cos(ca) * 10.5f, 8.2f, Mathf.Sin(ca) * 10.5f);
+                stal.transform.localScale = new Vector3(0.95f, 2.4f, 0.95f);
+                stal.transform.localRotation = Quaternion.Euler(UnityEngine.Random.Range(-10f, 10f), c * 45f, 180f);
                 stal.AddComponent<MeshFilter>().sharedMesh = IdhHighFidelityMeshes.GetFacetedCrystalMesh();
                 stal.AddComponent<MeshRenderer>().sharedMaterial = cavCrystalMat;
+                // Bioluminescent flora growing on the cavern floor!
+                IdhHighFidelityMeshes.CreateAlienFloraCluster(w1 + new Vector3(Mathf.Cos(ca) * 11.2f, 0.1f, Mathf.Sin(ca) * 10.2f), 1.25f, new Color(0.16f, 0.96f, 1.0f), 900 + c);
             }
-            AddInteriorLight(cavern.transform, new Vector3(0f, 6.2f, 0f), new Color(0.15f, 0.92f, 1f), 30f, 3.8f);
-            AddWingLandmarkBeam(w1 + new Vector3(10f, 28f, 0f), new Color(0.15f, 0.88f, 0.98f));
-            SpawnPerkPedestal(w1 + new Vector3(2.5f, 0.25f, -4.2f), PerkKind.TurboJetpack, "TURBO JETPACK CORE", "High Lift + Fast Grapple", 150, false, new Color(0.15f, 0.92f, 1f), 1);
-            SpawnPerkPedestal(w1 + new Vector3(2.5f, 0.25f, 4.2f), PerkKind.SpeedBoosters, "KINETIC SPEED BOOSTERS", "+35% Speed + Fast Dash", 140, false, new Color(1f, 0.85f, 0.2f), 1);
+            AddInteriorLight(cavern.transform, new Vector3(0f, 7.2f, 0f), new Color(0.18f, 0.94f, 1f), 42f, 4.2f);
+            AddWingLandmarkBeam(w1 + new Vector3(-13.8f, 11.4f, 0f), new Color(0.15f, 0.88f, 0.98f));
+            SpawnPerkPedestal(w1 + new Vector3(7.5f, 0.25f, -8.2f), PerkKind.TurboJetpack, "TURBO JETPACK CORE", "High Lift + Fast Grapple", 150, false, new Color(0.15f, 0.92f, 1f), 1);
+            SpawnPerkPedestal(w1 + new Vector3(7.5f, 0.25f,  8.2f), PerkKind.SpeedBoosters, "KINETIC SPEED BOOSTERS", "+35% Speed + Fast Dash", 140, false, new Color(1f, 0.85f, 0.2f), 1);
 
-            // WING 2 (WEST, +4m): Roof-Sealed 2-Story Aeon Citadel
+            // WING 2 (WEST, +4.8m): Explorable Two-Story Aeon Citadel Command Wing (30m x 28m, behind Sliding Armored Blast Door!)
             Vector3 w2 = IdhProceduralPbr.WingPositions[2];
             var citadel = new GameObject("Room_AeonCitadel");
             citadel.transform.position = w2;
             Material emeraldTrim = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(0.22f, 0.95f, 0.58f));
-            CreateSolidBlock(citadel.transform, "Floor", new Vector3(0f, 0.1f, 0f), new Vector3(22f, 0.3f, 22f), Vector3.zero, _hubVaultMat);
-            CreateSolidBlock(citadel.transform, "BackWall", new Vector3(-10.8f, 5.2f, 0f), new Vector3(1.2f, 10.6f, 22.5f), new Vector3(0f, 0f, -8f), _darkMetalMat);
-            CreateSolidBlock(citadel.transform, "NorthWall", new Vector3(0f, 5.2f, 10.8f), new Vector3(22.5f, 10.6f, 1.2f), new Vector3(-8f, 0f, 0f), _darkMetalMat);
-            CreateSolidBlock(citadel.transform, "SouthWall", new Vector3(0f, 5.2f, -10.8f), new Vector3(22.5f, 10.6f, 1.2f), new Vector3(8f, 0f, 0f), _darkMetalMat);
-            CreateSolidBlock(citadel.transform, "CitadelRoofCenter", new Vector3(0f, 10.3f, 0f), new Vector3(23.5f, 1.0f, 23.5f), Vector3.zero, _metalPadMat);
-            CreateSolidBlock(citadel.transform, "CitadelRoofBevelN", new Vector3(0f, 9.6f, 9.5f), new Vector3(23.2f, 1.0f, 5.0f), new Vector3(22f, 0f, 0f), _darkMetalMat);
-            CreateSolidBlock(citadel.transform, "CitadelRoofBevelS", new Vector3(0f, 9.6f, -9.5f), new Vector3(23.2f, 1.0f, 5.0f), new Vector3(-22f, 0f, 0f), _darkMetalMat);
-            CreateSolidBlock(citadel.transform, "CitadelDoorHeader", new Vector3(10.5f, 9.5f, 0f), new Vector3(1.8f, 2.2f, 22.5f), Vector3.zero, _metalPadMat);
-            CreateSolidBlock(citadel.transform, "CitadelTrimN", new Vector3(10.6f, 4.6f, 10.2f), new Vector3(0.4f, 9.2f, 0.4f), Vector3.zero, emeraldTrim);
-            CreateSolidBlock(citadel.transform, "CitadelTrimS", new Vector3(10.6f, 4.6f, -10.2f), new Vector3(0.4f, 9.2f, 0.4f), Vector3.zero, emeraldTrim);
-            CreateSolidBlock(citadel.transform, "UpperBalcony", new Vector3(-5.5f, 5.2f, 0f), new Vector3(10f, 0.5f, 20f), Vector3.zero, _metalPadMat);
-            CreateSolidBlock(citadel.transform, "BalconyRamp", new Vector3(3.5f, 2.72f, 7.5f), new Vector3(9.6f, 0.4f, 3.8f), new Vector3(0f, 0f, -31.7f), _metalPadMat);
-            AddInteriorLight(citadel.transform, new Vector3(0f, 8.2f, 0f), new Color(0.25f, 0.95f, 0.60f), 30f, 3.4f);
-            AddWingLandmarkBeam(w2 + new Vector3(-10f, 26f, 0f), new Color(0.25f, 0.92f, 0.55f));
-            CreateWingUnlockGate(2, WingFullNames[2], 120, w2 + new Vector3(10.5f, 4.8f, 0f), new Vector3(0.7f, 9.8f, 21.8f));
+            CreateSolidBlock(citadel.transform, "Floor", new Vector3(0f, 0.05f, 0f), new Vector3(30f, 0.3f, 28f), Vector3.zero, _hubVaultMat);
+            CreateSolidBlock(citadel.transform, "BackWall", new Vector3(-14.6f, 5.4f, 0f), new Vector3(1.4f, 11.0f, 28.5f), new Vector3(0f, 0f, -6f), _darkMetalMat);
+            CreateSolidBlock(citadel.transform, "NorthWall", new Vector3(0f, 5.4f, 13.6f), new Vector3(30.5f, 11.0f, 1.4f), new Vector3(-6f, 0f, 0f), _darkMetalMat);
+            CreateSolidBlock(citadel.transform, "SouthWall", new Vector3(0f, 5.4f, -13.6f), new Vector3(30.5f, 11.0f, 1.4f), new Vector3(6f, 0f, 0f), _darkMetalMat);
+            CreateSolidBlock(citadel.transform, "CitadelRoofCenter", new Vector3(0f, 10.6f, 0f), new Vector3(31.5f, 1.0f, 29.5f), Vector3.zero, _metalPadMat);
+            CreateSolidBlock(citadel.transform, "CitadelDoorHeader", new Vector3(14.5f, 9.8f, 0f), new Vector3(1.8f, 2.2f, 28.5f), Vector3.zero, _metalPadMat);
+            CreateSolidBlock(citadel.transform, "CitadelTrimN", new Vector3(14.6f, 4.8f, 12.6f), new Vector3(0.4f, 9.6f, 0.4f), Vector3.zero, emeraldTrim);
+            CreateSolidBlock(citadel.transform, "CitadelTrimS", new Vector3(14.6f, 4.8f, -12.6f), new Vector3(0.4f, 9.6f, 0.4f), Vector3.zero, emeraldTrim);
+            CreateSolidBlock(citadel.transform, "UpperBalcony", new Vector3(-7.5f, 5.2f, 0f), new Vector3(13f, 0.5f, 26f), Vector3.zero, _metalPadMat);
+            CreateSolidBlock(citadel.transform, "BalconyRamp", new Vector3(3.5f, 2.65f, 9.5f), new Vector3(11.0f, 0.4f, 4.4f), new Vector3(0f, 0f, -28f), _metalPadMat);
+            CreateSolidBlock(citadel.transform, "HallPillarA", new Vector3(4.2f, 5.2f, -6.5f), new Vector3(1.5f, 10.2f, 1.5f), Vector3.zero, _darkMetalMat);
+            CreateSolidBlock(citadel.transform, "HallPillarB", new Vector3(4.2f, 5.2f,  2.5f), new Vector3(1.5f, 10.2f, 1.5f), Vector3.zero, _darkMetalMat);
+            AddInteriorLight(citadel.transform, new Vector3(0f, 8.6f, 0f), new Color(0.25f, 0.95f, 0.60f), 42f, 3.8f);
+            AddWingLandmarkBeam(w2 + new Vector3(14.0f, 12.2f, 0f), new Color(0.25f, 0.92f, 0.55f));
+            CreateWingUnlockGate(2, WingFullNames[2], 120, w2 + new Vector3(14.5f, 4.8f, 0f), new Vector3(0.7f, 9.6f, 25.4f));
             var citDome = CreateSanctuaryDomeVisual(w2, 10.5f, out Renderer citDomeRend);
             citDome.SetActive(false);
             _safeHouses.Add(new SafeHouseZone
@@ -2234,33 +2299,31 @@ namespace IdhHarness
                 Name = WingFullNames[2], Center = w2, Radius = 10.5f, RequiredWingIndex = 2, IntermissionOnly = true,
                 DomeVisual = citDome, DomeRenderer = citDomeRend
             });
-            SpawnPerkPedestal(w2 + new Vector3(-3.0f, 0.25f, -4.5f), PerkKind.ShieldMatrix, "REINFORCED SHIELD MATRIX", "1.5x Max Shield + Fast Regen", 180, false, new Color(0.25f, 0.92f, 0.55f), 2);
-            SpawnPerkPedestal(w2 + new Vector3(-3.0f, 0.25f, 4.5f), PerkKind.MedGel, "CITADEL MED-GEL", "+65% Hull HP", 80, true, new Color(0.2f, 1f, 0.5f), 2);
-            SpawnPerkPedestal(w2 + new Vector3(-7.0f, 0.25f, -3.5f), PerkKind.AmmoSupply, "CITADEL AMMO DEPOT", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), 2);
-            SpawnPerkPedestal(w2 + new Vector3(-7.0f, 0.25f, 3.5f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Exponential Scaling: +34% Rifle & +28% Grenade DMG", 280, true, new Color(1.0f, 0.78f, 0.20f), 2);
-            SpawnPerkPedestal(w2 + new Vector3(-5.0f, 5.45f, 0f), PerkKind.CompanionDrone, "CITADEL WINGMAN DRONE", "Autonomous Orbiting Companion (Max 2)", 380, true, new Color(0.18f, 0.96f, 0.86f), 2);
+            SpawnPerkPedestal(w2 + new Vector3(-4.0f, 0.25f, -7.5f), PerkKind.ShieldMatrix, "REINFORCED SHIELD MATRIX", "1.5x Max Shield + Fast Regen", 180, false, new Color(0.25f, 0.92f, 0.55f), 2);
+            SpawnPerkPedestal(w2 + new Vector3(-4.0f, 0.25f,  7.5f), PerkKind.MedGel, "CITADEL MED-GEL", "+65% Hull HP", 80, true, new Color(0.2f, 1f, 0.5f), 2);
+            SpawnPerkPedestal(w2 + new Vector3(-10.5f, 0.25f, -5.5f), PerkKind.AmmoSupply, "CITADEL AMMO DEPOT", "Refill Full Reserve Ammo", 40, true, new Color(0.18f, 0.88f, 1.0f), 2);
+            SpawnPerkPedestal(w2 + new Vector3(-10.5f, 0.25f,  5.5f), PerkKind.WeaponOverclock, "WEAPON OVERCLOCK (MK+)", "Exponential Scaling: +34% Rifle & +28% Grenade DMG", 280, true, new Color(1.0f, 0.78f, 0.20f), 2);
+            SpawnPerkPedestal(w2 + new Vector3(-7.5f, 5.45f, 0f), PerkKind.CompanionDrone, "CITADEL WINGMAN DRONE", "Autonomous Orbiting Companion (Max 2)", 380, true, new Color(0.18f, 0.96f, 0.86f), 2);
 
-            // WING 3 (SOUTH, -3m): Carved Basalt Sunken Sanctum Vault
+            // WING 3 (SOUTH, -4.0m): Explorable Sunken Sanctum Reliquary (30m x 28m, behind Sliding Armored Blast Door!)
             Vector3 w3 = IdhProceduralPbr.WingPositions[3];
             var sanctum = new GameObject("Room_SunkenSanctum");
             sanctum.transform.position = w3;
-            CreateSolidBlock(sanctum.transform, "VaultFloor", new Vector3(0f, 0.1f, 0f), new Vector3(22f, 0.3f, 22f), Vector3.zero, _hubVaultMat);
-            CreateSolidBlock(sanctum.transform, "BackCliff", new Vector3(0f, 5.2f, -10.8f), new Vector3(23f, 10.8f, 2.2f), new Vector3(10f, 0f, 0f), _caveRockMat);
-            CreateSolidBlock(sanctum.transform, "WestCliff", new Vector3(-10.8f, 5.2f, 0f), new Vector3(2.2f, 10.8f, 23f), new Vector3(0f, 0f, -10f), _caveRockMat);
-            CreateSolidBlock(sanctum.transform, "EastCliff", new Vector3(10.8f, 5.2f, 0f), new Vector3(2.2f, 10.8f, 23f), new Vector3(0f, 0f, 10f), _caveRockMat);
-            CreateSolidBlock(sanctum.transform, "VaultRoof", new Vector3(0f, 10.0f, 0f), new Vector3(24f, 1.4f, 24f), Vector3.zero, _caveRockMat);
-            CreateSolidBlock(sanctum.transform, "SanctumArch", new Vector3(0f, 9.4f, 10.5f), new Vector3(23f, 2.2f, 1.8f), Vector3.zero, _darkMetalMat);
-            IdhHighFidelityMeshes.CreateSculptedBoulder(w3 + new Vector3(-10.5f, 2.8f, 10.2f), new Vector3(3.4f, 4.6f, 3.4f), 65f, 0, _caveRockMat, true);
-            IdhHighFidelityMeshes.CreateSculptedBoulder(w3 + new Vector3(10.5f, 2.8f, 10.2f), new Vector3(3.4f, 4.6f, 3.4f), 220f, 2, _caveRockMat, true);
+            CreateSolidBlock(sanctum.transform, "VaultFloor", new Vector3(0f, 0.05f, 0f), new Vector3(30f, 0.3f, 28f), Vector3.zero, _hubVaultMat);
+            CreateSolidBlock(sanctum.transform, "BackCliff", new Vector3(0f, 5.2f, -13.6f), new Vector3(31f, 11.0f, 2.2f), new Vector3(8f, 0f, 0f), _caveRockMat);
+            CreateSolidBlock(sanctum.transform, "WestCliff", new Vector3(-14.6f, 5.2f, 0f), new Vector3(2.2f, 11.0f, 29f), new Vector3(0f, 0f, -8f), _caveRockMat);
+            CreateSolidBlock(sanctum.transform, "EastCliff", new Vector3(14.6f, 5.2f, 0f), new Vector3(2.2f, 11.0f, 29f), new Vector3(0f, 0f, 8f), _caveRockMat);
+            CreateSolidBlock(sanctum.transform, "VaultRoof", new Vector3(0f, 10.4f, 0f), new Vector3(31f, 1.4f, 29f), Vector3.zero, _caveRockMat);
+            CreateSolidBlock(sanctum.transform, "SanctumArch", new Vector3(0f, 9.6f, 13.5f), new Vector3(30f, 2.2f, 1.8f), Vector3.zero, _darkMetalMat);
             Material sPillarMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(new Color(0.85f, 0.30f, 1f));
-            foreach (Vector3 pp in new[] { new Vector3(-6, 4.8f, -5), new Vector3(6, 4.8f, -5), new Vector3(-6, 4.8f, 5), new Vector3(6, 4.8f, 5) })
+            foreach (Vector3 pp in new[] { new Vector3(-8, 5.0f, -6), new Vector3(8, 5.0f, -6), new Vector3(-8, 5.0f, 2), new Vector3(8, 5.0f, 2), new Vector3(-8, 5.0f, 8), new Vector3(8, 5.0f, 8) })
             {
-                CreateSolidBlock(sanctum.transform, "PillarCore", pp, new Vector3(1.1f, 9.4f, 1.1f), new Vector3(0f, 45f, 0f), _darkMetalMat);
-                CreateSolidBlock(sanctum.transform, "PillarGlow", pp, new Vector3(1.3f, 6.2f, 0.25f), new Vector3(0f, 45f, 0f), sPillarMat);
+                CreateSolidBlock(sanctum.transform, "PillarCore", pp, new Vector3(1.4f, 10.0f, 1.4f), new Vector3(0f, 45f, 0f), _darkMetalMat);
+                CreateSolidBlock(sanctum.transform, "PillarGlow", pp, new Vector3(1.6f, 6.4f, 0.25f), new Vector3(0f, 45f, 0f), sPillarMat);
             }
-            AddInteriorLight(sanctum.transform, new Vector3(0f, 7.6f, 0f), new Color(0.88f, 0.30f, 1f), 30f, 4.0f);
-            AddWingLandmarkBeam(w3 + new Vector3(0f, 28f, -10f), new Color(0.85f, 0.30f, 1f));
-            CreateWingUnlockGate(3, WingFullNames[3], 240, w3 + new Vector3(0f, 4.8f, 10.5f), new Vector3(21.8f, 9.8f, 0.7f));
+            AddInteriorLight(sanctum.transform, new Vector3(0f, 8.0f, 0f), new Color(0.88f, 0.34f, 1f), 42f, 4.2f);
+            AddWingLandmarkBeam(w3 + new Vector3(0f, 11.8f, 13.0f), new Color(0.85f, 0.30f, 1f));
+            CreateWingUnlockGate(3, WingFullNames[3], 240, w3 + new Vector3(0f, 4.8f, 13.5f), new Vector3(26.4f, 9.6f, 0.7f));
             var sncDome = CreateSanctuaryDomeVisual(w3, 10.5f, out Renderer sncDomeRend);
             sncDome.SetActive(false);
             _safeHouses.Add(new SafeHouseZone
@@ -2268,7 +2331,7 @@ namespace IdhHarness
                 Name = WingFullNames[3], Center = w3, Radius = 10.5f, RequiredWingIndex = 3, IntermissionOnly = true,
                 DomeVisual = sncDome, DomeRenderer = sncDomeRend
             });
-            SpawnPerkPedestal(w3 + new Vector3(0f, 0.25f, -2.0f), PerkKind.ApexDamageRelic, "APEX OVERCLOCK RELIC", "Gold Overclock Fins + 2x Damage", 280, false, new Color(1f, 0.65f, 0.16f), 3);
+            SpawnPerkPedestal(w3 + new Vector3(0f, 0.25f, -5.0f), PerkKind.ApexDamageRelic, "APEX OVERCLOCK RELIC", "Gold Overclock Fins + 2x Damage", 280, false, new Color(1f, 0.65f, 0.16f), 3);
         }
 
         private void CreateWingUnlockGate(int wingIndex, string wingName, int cost, Vector3 pos, Vector3 scale)
@@ -2312,11 +2375,12 @@ namespace IdhHarness
 
         private void AddWingLandmarkBeam(Vector3 pos, Color color)
         {
-            var pylon = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            DestroyImmediate(pylon.GetComponent<Collider>());
-            pylon.transform.position = pos;
-            pylon.transform.localScale = new Vector3(0.40f, 22f, 0.40f);
-            SetMaterialColor(pylon, color, true);
+            // Sleek compact roof beacon crystal (NO giant 50m vertical cylinder poking into the sky!)
+            var beacon = new GameObject("WingRoofBeacon");
+            beacon.transform.position = pos;
+            beacon.transform.localScale = new Vector3(1.1f, 2.2f, 1.1f);
+            beacon.AddComponent<MeshFilter>().sharedMesh = IdhHighFidelityMeshes.GetFacetedCrystalMesh();
+            beacon.AddComponent<MeshRenderer>().sharedMaterial = IdhProceduralPbr.CreateCrystalEnergyMaterial(color);
         }
 
         private void SpawnPerkPedestal(Vector3 pos, PerkKind perk, string title, string desc, int cost, bool repeatable, Color color, int wingIndex)
@@ -2358,7 +2422,7 @@ namespace IdhHarness
             {
                 float dx = x - IdhProceduralPbr.WingPositions[w].x;
                 float dz = z - IdhProceduralPbr.WingPositions[w].z;
-                if (dx * dx + dz * dz < 23f * 23f) return true;
+                if (dx * dx + dz * dz < 28f * 28f) return true;
             }
             return false;
         }
@@ -2387,7 +2451,7 @@ namespace IdhHarness
             cam.transform.localPosition = new Vector3(0f, 0.72f, 0f);
             cam.fieldOfView = _baseFov;
             cam.nearClipPlane = 0.05f;
-            cam.farClipPlane = 1600f;
+            cam.farClipPlane = 2200f;
             _fpsCamera = cam;
 
             _gunHipPos = new Vector3(0.26f, -0.24f, 0.46f);

@@ -507,26 +507,27 @@ namespace IdhHarness
 
         private static void NormalizeImportedMeshToScale(GameObject inst, Vector3 targetSize, Material fallbackMat, bool addCollider)
         {
-            // Compute true axis-aligned bounds at identity rotation so rotated parents NEVER distort scale!
-            Quaternion savedRot = inst.transform.localRotation;
-            inst.transform.localRotation = Quaternion.identity;
-            inst.transform.localScale = Vector3.one;
+            // Measure directly from MeshFilter.sharedMesh.bounds (ALWAYS valid immediately in Awake()!)
+            // Prevents uninitialized Renderer.bounds from blowing boulders up 12x into sky-scraping spires!
+            var mfs = inst.GetComponentsInChildren<MeshFilter>();
+            if (mfs.Length == 0) return;
 
-            var rends = inst.GetComponentsInChildren<Renderer>();
-            if (rends.Length == 0) { inst.transform.localRotation = savedRot; return; }
+            float maxLocalDim = 0.01f;
+            float lowestLocalY = float.MaxValue;
+            foreach (var mf in mfs)
+            {
+                if (mf.sharedMesh == null) continue;
+                Vector3 sz = Vector3.Scale(mf.sharedMesh.bounds.size, mf.transform.localScale);
+                maxLocalDim = Mathf.Max(maxLocalDim, Mathf.Max(Mathf.Abs(sz.x), Mathf.Max(Mathf.Abs(sz.y), Mathf.Abs(sz.z))));
+                lowestLocalY = Mathf.Min(lowestLocalY, mf.sharedMesh.bounds.min.y * Mathf.Abs(mf.transform.localScale.y));
+            }
 
-            Bounds b = rends[0].bounds;
-            for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
-
-            // Uniform scale based on largest dimension so rocks/props NEVER stretch or explode to giant size!
-            float maxCur = Mathf.Max(0.1f, Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)));
             float maxTarget = Mathf.Max(targetSize.x, Mathf.Max(targetSize.y, targetSize.z));
-            float uniformScale = Mathf.Clamp(maxTarget / maxCur, 0.05f, 12.0f);
+            float uniformScale = Mathf.Clamp(maxTarget / maxLocalDim, 0.05f, 4.5f);
             inst.transform.localScale = Vector3.one * uniformScale;
-            inst.transform.localRotation = savedRot;
 
             Material rockPbr = GetPolyHavenRockMaterial(fallbackMat);
-            foreach (var r in rends)
+            foreach (var r in inst.GetComponentsInChildren<Renderer>())
             {
                 if (rockPbr != null) r.sharedMaterial = rockPbr;
                 if (addCollider && r.GetComponent<Collider>() == null)
@@ -687,6 +688,76 @@ namespace IdhHarness
             AddCustomMesh(root.transform, GetArmoredPodMesh(), Vector3.zero, new Vector3(0.62f, 0.34f, 0.62f), new Vector3(22f, 0f, 18f), metalMat, false);
             AddCustomMesh(root.transform, GetFacetedCrystalMesh(), new Vector3(0f, 0.12f, 0f), Vector3.one * 0.34f, Vector3.zero, glow, false);
             AddDecoPart(root.transform, PrimitiveType.Cylinder, new Vector3(0f, -0.45f, 0f), new Vector3(1.05f, 0.02f, 1.05f), Vector3.zero, IdhProceduralPbr.CreateTranslucentEnergyMaterial(amberCol, 0.34f));
+            return root;
+        }
+
+        private static Material _cachedFloraStemMat;
+
+        /// <summary>
+        /// Grounded Bioluminescent Alien Grass & Glowing Spore-Plant Cluster!
+        /// Adds organic frontier flora around boulders, canyon walls & biome approaches.
+        /// </summary>
+        public static GameObject CreateAlienFloraCluster(Vector3 pos, float scale, Color glowTint, int seed)
+        {
+            if (_cachedFloraStemMat == null)
+            {
+                _cachedFloraStemMat = new Material(Shader.Find("Standard"));
+                _cachedFloraStemMat.color = new Color(0.14f, 0.28f, 0.22f);
+                _cachedFloraStemMat.SetFloat("_Metallic", 0.05f);
+                _cachedFloraStemMat.SetFloat("_Glossiness", 0.25f);
+            }
+            Material bulbMat = IdhProceduralPbr.CreateCrystalEnergyMaterial(glowTint);
+
+            var root = new GameObject("AlienFloraCluster");
+            root.transform.position = pos;
+            var rng = new System.Random(seed);
+
+            // 5 radiating curved fern/grass blades rooted below ground (y = -0.15m so ZERO floating!)
+            for (int i = 0; i < 5; i++)
+            {
+                float ang = (i / 5f) * 360f + (float)rng.NextDouble() * 35f;
+                float tilt = 22f + (float)rng.NextDouble() * 24f;
+                float h = (0.75f + (float)rng.NextDouble() * 0.65f) * scale;
+                var blade = new GameObject("Frond_" + i);
+                blade.transform.SetParent(root.transform, false);
+                blade.transform.localPosition = new Vector3(0f, -0.08f, 0f);
+                blade.transform.localRotation = Quaternion.Euler(tilt, ang, 0f);
+                blade.transform.localScale = new Vector3(0.24f * scale, h, 0.06f * scale);
+                blade.AddComponent<MeshFilter>().sharedMesh = GetFacetedCrystalMesh();
+                blade.AddComponent<MeshRenderer>().sharedMaterial = _cachedFloraStemMat;
+            }
+
+            // 2 glowing bioluminescent alien spore stalks rising from the cluster center
+            for (int s = 0; s < 2; s++)
+            {
+                float sa = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float sh = (0.90f + s * 0.35f) * scale;
+                Vector3 tip = new Vector3(Mathf.Cos(sa) * 0.25f * scale, sh, Mathf.Sin(sa) * 0.25f * scale);
+                AddDecoPart(root.transform, PrimitiveType.Cylinder,
+                    new Vector3(tip.x * 0.5f, sh * 0.45f, tip.z * 0.5f),
+                    new Vector3(0.05f * scale, sh * 0.5f, 0.05f * scale),
+                    new Vector3(tip.z * 28f, 0f, -tip.x * 28f), _cachedFloraStemMat);
+                AddDecoPart(root.transform, PrimitiveType.Sphere, tip, Vector3.one * (0.20f * scale), Vector3.zero, bulbMat);
+            }
+            return root;
+        }
+
+        /// <summary>
+        /// Tactical Arena Cover Pillar / L-Barricade for bob-and-weave gunfights (replaces empty circle-kiting!).
+        /// Deeply grounded below y=0 so it NEVER floats on sloped terrain.
+        /// </summary>
+        public static GameObject CreateTacticalCoverWall(Vector3 pos, float yRotDeg, Material metalMat, Material darkMat, Color trimCol)
+        {
+            var root = new GameObject("TacticalCoverBulkhead");
+            root.transform.position = pos;
+            root.transform.rotation = Quaternion.Euler(0f, yRotDeg, 0f);
+            Material glow = IdhProceduralPbr.CreateCrystalEnergyMaterial(trimCol);
+
+            // Anchored steel bulkhead (sunk -1.4m into terrain, rises +3.0m high for solid cover & sightline breaks!)
+            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.9f, 0f), new Vector3(6.8f, 4.4f, 1.35f), Vector3.zero, darkMat);
+            AddSolidPart(root.transform, PrimitiveType.Cube, new Vector3(-3.3f, 0.6f, 1.5f), new Vector3(1.3f, 3.8f, 3.6f), Vector3.zero, metalMat);
+            AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 2.55f, 0.72f), new Vector3(4.8f, 0.14f, 0.08f), Vector3.zero, glow);
+            AddDecoPart(root.transform, PrimitiveType.Cube, new Vector3(0f, 2.55f, -0.72f), new Vector3(4.8f, 0.14f, 0.08f), Vector3.zero, glow);
             return root;
         }
 
